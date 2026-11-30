@@ -59,6 +59,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onTerminalData: (callback) => ipcRenderer.on('terminal:data', (event, data) => callback(data)),
   onTerminalClose: (callback) => ipcRenderer.on('terminal:close', (event, data) => callback(data)),
 
+  // Statistics panel and clipboard sync state
+  getStats: () => ipcRenderer.invoke('stats:get'),
+  resetStats: () => ipcRenderer.invoke('stats:reset'),
+  getClipboardStatus: () => ipcRenderer.invoke('clipboard:getStatus'),
+  onClipboardStatus: (callback) => ipcRenderer.on('clipboard:status', (event, status) => callback(status)),
+
   // Log
   getLogPath: () => ipcRenderer.invoke('log:getPath'),
   openLogFolder: () => ipcRenderer.invoke('log:openFolder'),

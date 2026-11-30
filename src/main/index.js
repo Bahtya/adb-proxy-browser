@@ -2,7 +2,7 @@
 // measure the true cost of native module loading (adbkit -> usb/libusb).
 const _procStartMs = Date.now();
 
-const { app, BrowserWindow, ipcMain, shell, safeStorage, webContents } = require('electron');
+const { app, BrowserWindow, clipboard, ipcMain, shell, safeStorage, webContents } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -17,6 +17,7 @@ const ClipboardManager = require('./clipboard');
 const TerminalManager = require('./terminal');
 const { DownloadManager } = require('./downloads');
 const { createConfigStore, sanitize } = require('./config-store');
+const { Stats, contentLengthOf } = require('./stats');
 // The MCP server inside the app (browser + app tools over Streamable HTTP)
 const { createMcpServer } = require('./mcp/server');
 const browserTools = require('./mcp/tools');
@@ -72,6 +73,9 @@ class ConnectionManager {
     this.currentDevice = null;
     // Port that is actually forwarded; config.localPort may change while connected.
     this.activeLocalPort = null;
+    this.activeSocksLocalPort = null;
+    this.connectCount = 0;
+    this.connectedAt = null;
     // In-flight forward removal, so connect() can wait for a teardown that is still
     // talking to adb instead of interleaving with it.
     this._pending = null;
@@ -135,18 +139,33 @@ class ConnectionManager {
         : 'No device connected. Please connect your Android device and enable USB debugging.');
     }
 
-    // Create ADB port forward (direct tunnel to phone's proxy)
+    // Create ADB port forward (direct tunnel to phone's proxy), plus the SOCKS5
+    // channel when a phone SOCKS port is set (dual channel)
     await this.adbManager.forward(
       this.config.localPort,
       this.config.remotePort,
       device.id
     );
+    this.activeSocksLocalPort = null;
+    if (this.config.socksPort) {
+      const socksLocalPort = this.socksLocalPort();
+      try {
+        await this.adbManager.forward(socksLocalPort, this.config.socksPort, device.id);
+      } catch (err) {
+        await this.adbManager.removeForward(this.config.localPort, device.id).catch(() => {});
+        throw new Error(`SOCKS5 channel failed: ${err.message}`);
+      }
+      this.activeSocksLocalPort = socksLocalPort;
+    }
 
     this.currentDevice = device;
     this.activeLocalPort = this.config.localPort;
     this.connected = true;
+    this.connectCount += 1;
+    this.connectedAt = Date.now();
     console.log(`[Connection] Connected to ${device.id}`);
-    console.log(`[Connection] Tunnel: localhost:${this.config.localPort} -> phone:${this.config.remotePort}`);
+    console.log(`[Connection] Tunnel: localhost:${this.config.localPort} -> phone:${this.config.remotePort} (${this.config.proxyType})`);
+    if (this.activeSocksLocalPort) console.log(`[Connection] SOCKS5 channel: localhost:${this.activeSocksLocalPort} -> phone:${this.config.socksPort}`);
 
     // Same path for IPC and tray: the browser proxy follows the connection state.
     this._syncState();
@@ -178,12 +197,16 @@ class ConnectionManager {
     // Clear state before the adb spawn (up to 10s): a connect() arriving meanwhile
     // must see us as disconnected and wait on _pending rather than interleave.
     const localPort = this.activeLocalPort;
+    const socksLocalPort = this.activeSocksLocalPort;
     const serial = this.currentDevice ? this.currentDevice.id : null;
     this.connected = false;
     this.currentDevice = null;
     this.activeLocalPort = null;
+    this.activeSocksLocalPort = null;
 
-    this._pending = this.adbManager.removeForward(localPort, serial).catch((err) => {
+    const cleanup = [this.adbManager.removeForward(localPort, serial)];
+    if (socksLocalPort) cleanup.push(this.adbManager.removeForward(socksLocalPort, serial));
+    this._pending = Promise.all(cleanup).catch((err) => {
       console.warn('[Connection] Forward cleanup skipped:', err.message);
     });
     await this._pending;
@@ -219,18 +242,39 @@ class ConnectionManager {
       connected: this.connected,
       device: this.currentDevice,
       ...this.config,
-      proxyUrl: this.getProxyUrl()
+      socksLocalPort: this.config.socksPort ? this.socksLocalPort() : null,
+      proxyUrl: this.getProxyUrl(),
+      proxyRules: this.getProxyRules(),
+      connectCount: this.connectCount,
+      connectedAt: this.connectedAt
     };
   }
 
+  // The SOCKS5 channel is forwarded next to the main one
+  socksLocalPort() {
+    const port = this.config.localPort;
+    return port < 65535 ? port + 1 : port - 1;
+  }
+
   /**
-   * Get proxy URL for Electron
+   * Proxy URL of the main channel
    */
   getProxyUrl() {
     if (this.config.proxyType === 'socks5') {
       return `socks5://127.0.0.1:${this.config.localPort}`;
     }
     return `http://127.0.0.1:${this.config.localPort}`;
+  }
+
+  /**
+   * Chromium proxy rules: http/https through the main channel, everything else
+   * (websockets, other schemes) through the SOCKS5 channel when there is one,
+   * else through the main one. "socks=" is Chromium's name for the fallback.
+   */
+  getProxyRules() {
+    const main = this.getProxyUrl();
+    const fallback = this.config.socksPort ? `socks5://127.0.0.1:${this.socksLocalPort()}` : main;
+    return `http=${main};https=${main};socks=${fallback}`;
   }
 
   /**
@@ -260,6 +304,7 @@ let trayManager = null;
 let terminalManager = null;
 let downloadManager = null;
 let mcpServer = null;
+const stats = new Stats();
 let clipboardManager = null;
 
 // History management
@@ -740,6 +785,7 @@ function setupIpc() {
   // (see tunnel-probe.js). Only the tunnel part drives reconnects: rebuilding the
   // forward cannot revive Clash, a dead proxy is just reported.
   let probeFailures = 0;
+  const probeHistory = [];
   ipcMain.handle('connection:probe', async () => {
     const status = connectionManager.getStatus();
     // Always return current device list and connected flag
@@ -751,7 +797,13 @@ function setupIpc() {
     }
 
     const port = connectionManager.activeLocalPort || status.localPort || 7890;
+    const probeStarted = Date.now();
     const probe = await probeTunnel(port, status.proxyType === 'socks5', PROBE_TIMEOUT_MS);
+    probeHistory.push({ at: probeStarted, ms: Date.now() - probeStarted, tunnelAlive: probe.tunnelAlive, proxyAlive: probe.proxyAlive });
+    if (probeHistory.length > 60) probeHistory.shift();
+    if (connectionManager.activeSocksLocalPort) {
+      probe.socksAlive = (await probeTunnel(connectionManager.activeSocksLocalPort, true, PROBE_TIMEOUT_MS)).proxyAlive;
+    }
 
     // ponytail: a localhost connect that stalls once is not a dead tunnel
     // (adb server hiccup); two in a row is. Tearing down kills every live
@@ -864,11 +916,11 @@ async function setBrowserProxy() {
 
   const status = connectionManager.getStatus();
   if (status.connected) {
-    const proxyUrl = status.proxyUrl;
+    const rules = connectionManager.getProxyRules();
     await mainWindow.webContents.session.setProxy({
-      proxyRules: proxyUrl
+      proxyRules: rules
     });
-    console.log(`[Browser] Proxy set to: ${proxyUrl}`);
+    console.log(`[Browser] Proxy rules: ${rules}`);
   } else {
     await mainWindow.webContents.session.setProxy({ mode: 'direct' });
     console.log('[Browser] Proxy disabled');
@@ -929,7 +981,31 @@ app.whenReady().then(async () => {
   terminalManager.on('close', (info) => sendToRenderer('terminal:close', info));
   perf.mark('TerminalManager created');
 
-  clipboardManager = new ClipboardManager(connectionManager.adbManager);
+  clipboardManager = new ClipboardManager(connectionManager.adbManager, clipboard);
+  clipboardManager.on('status', (status) => sendToRenderer('clipboard:status', status));
+  ipcMain.handle('clipboard:getStatus', () => clipboardManager.getStatus());
+  ipcMain.handle('connection:getStats', () => ({ probeHistory: probeHistory.slice() }));
+
+  // The statistics panel (stats-page.html) reads this every couple of seconds
+  ipcMain.handle('stats:get', () => {
+    const status = connectionManager.getStatus();
+    const downloads = downloadManager.list();
+    return {
+      traffic: stats.snapshot(),
+      tunnel: {
+        connected: status.connected, device: status.device ? status.device.id : null,
+        connectCount: status.connectCount, connectedAt: status.connectedAt,
+        localPort: status.localPort, remotePort: status.remotePort, proxyType: status.proxyType,
+        socksPort: status.socksPort, socksLocalPort: status.socksLocalPort,
+        probeHistory: probeHistory.slice()
+      },
+      terminals: terminalManager.list().map((s) => ({ id: s.id, mode: s.mode, bytes: (s.tail || '').length })),
+      downloads: { total: downloads.length, active: downloads.filter((d) => d.state === 'progressing' || d.state === 'paused').length, bytes: downloads.reduce((n, d) => n + (d.state === 'completed' ? d.received : 0), 0) },
+      clipboard: clipboardManager.getStatus(),
+      adb: { devices: connectionManager.adbManager.getDevices().length, error: connectionManager.adbManager.getServerError() }
+    };
+  });
+  ipcMain.handle('stats:reset', () => stats.reset());
   // Sync was enabled in a previous session: start polling again (setConfig does this
   // on later changes).
   clipboardManager.setEnabled(connectionManager.getConfig().clipboardSync);
@@ -950,6 +1026,18 @@ app.whenReady().then(async () => {
   await createWindow();
   // Every download in this session (webviews included) goes through the manager
   downloadManager.attach(mainWindow.webContents.session);
+  // ...and every request through the traffic counters (one listener per event:
+  // Electron allows a single webRequest listener each)
+  const requests = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] };
+  const webRequest = mainWindow.webContents.session.webRequest;
+  webRequest.onBeforeRequest(requests, (details, callback) => {
+    stats.onRequest(details);
+    callback({});
+  });
+  webRequest.onResponseStarted(requests, (details) => {
+    stats.onResponse({ url: details.url, contentLength: contentLengthOf(details.responseHeaders), fromCache: details.fromCache });
+  });
+  webRequest.onErrorOccurred(requests, (details) => stats.onError(details));
   setupMcp();
   await syncMcpServer();
   perf.mark(`createWindow() complete (${Date.now() - windowStart}ms)`);

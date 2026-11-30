@@ -247,6 +247,14 @@
         <span class="tunnel-label">Proxy Route</span>
         <code id="tunnel-proxy-route" class="tunnel-value">127.0.0.1:7890 -> phone:7890 (HTTP)</code>
       </div>
+      <div class="tunnel-row tunnel-row-stack" id="tunnel-socks-row" style="display: none;">
+        <span class="tunnel-label">SOCKS5 Route</span>
+        <code id="tunnel-socks-route" class="tunnel-value"></code>
+      </div>
+      <div class="tunnel-row tunnel-row-stack">
+        <span class="tunnel-label">Clipboard Sync</span>
+        <span id="tunnel-clipboard" class="tunnel-value">Off</span>
+      </div>
       <div class="tunnel-row">
         <span class="tunnel-label">Last Probe</span>
         <span id="tunnel-probe-status" class="tunnel-value">Waiting for first probe</span>
@@ -319,6 +327,9 @@
     const proxyType = document.getElementById('proxy-type');
     const tunnelProxyStatus = document.getElementById('tunnel-proxy-status');
     const tunnelProxyRoute = document.getElementById('tunnel-proxy-route');
+    const tunnelSocksRow = document.getElementById('tunnel-socks-row');
+    const tunnelSocksRoute = document.getElementById('tunnel-socks-route');
+    const tunnelClipboard = document.getElementById('tunnel-clipboard');
     const tunnelProbeStatus = document.getElementById('tunnel-probe-status');
     const tunnelSshStatus = document.getElementById('tunnel-ssh-status');
     const tunnelSshRoute = document.getElementById('tunnel-ssh-route');
@@ -428,6 +439,10 @@
       tunnelProxyStatus.textContent = tunnel.proxyStatusLabel || 'Offline';
       tunnelProxyStatus.className = 'status-badge status-badge-' + (tunnel.proxyStatusTone || 'disconnected');
       tunnelProxyRoute.textContent = tunnel.proxyRoute || '127.0.0.1:7890 -> phone:7890 (HTTP)';
+      tunnelSocksRow.style.display = tunnel.socksRoute ? '' : 'none';
+      tunnelSocksRoute.textContent = tunnel.socksRoute || '';
+      tunnelClipboard.textContent = tunnel.clipboard || 'Off';
+      tunnelClipboard.title = tunnel.clipboard || '';
       tunnelProbeStatus.textContent = tunnel.probeLabel || 'Waiting for first probe';
       tunnelSshStatus.textContent = tunnel.sshStatusLabel || 'Disconnected';
       tunnelSshStatus.className = 'status-badge status-badge-' + (tunnel.sshStatusTone || 'disconnected');

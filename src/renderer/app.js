@@ -15,6 +15,7 @@ const elements = {
   btnSettings: document.getElementById('btn-settings'),
   appVersionChip: document.getElementById('app-version-chip'),
   btnHistory: document.getElementById('btn-history'),
+  btnStats: document.getElementById('btn-stats'),
   btnDownloads: document.getElementById('btn-downloads'),
   downloadsBadge: document.getElementById('downloads-badge'),
   downloadsPanel: document.getElementById('downloads-panel'),
@@ -992,7 +993,7 @@ function loadNewTabPage(webview) {
 }
 
 // Our own pages that get a dedicated tab: 'adb-status' and 'history' (see INTERNAL_PAGES)
-const INTERNAL_PAGES = { 'adb-status': 'adb-status-page.html', history: 'history-page.html' };
+const INTERNAL_PAGES = { 'adb-status': 'adb-status-page.html', history: 'history-page.html', stats: 'stats-page.html' };
 
 // One tab per internal page, reused. Goes by the live URL, since a tab created as
 // one of ours may since have navigated elsewhere (tab.url is only what it was
@@ -1014,9 +1015,24 @@ function openInternalPage(kind) {
 function pushPageData(webview, kind, history) {
   if (kind === 'adb-status') {
     pushAdbStatusToWebview(webview);
+  } else if (kind === 'stats') {
+    pushStatsToWebview(webview);
   } else {
     pushHistoryToWebview(webview, history);
   }
+}
+
+// The statistics page shows what main counts; refreshed while it is open
+function pushStatsToWebview(webview) {
+  window.electronAPI.getStats()
+    .then((data) => webview.executeJavaScript(`window.setStats(${JSON.stringify(data)})`).catch(() => {}))
+    .catch(() => {});
+}
+
+function refreshStatsTabs() {
+  tabManager.tabs.forEach((tab) => {
+    if (tab.webview.getURL().includes(INTERNAL_PAGES.stats)) pushStatsToWebview(tab.webview);
+  });
 }
 
 function pushHistoryToWebview(webview, history) {
@@ -1272,6 +1288,11 @@ class TabManager {
       if (message.startsWith('__HISTORY_DELETE__:')) {
         window.electronAPI.deleteHistory(message.substring('__HISTORY_DELETE__:'.length))
           .then(refreshHistoryTabs).catch((err) => console.error('[History] Delete failed:', err));
+        return;
+      }
+      // Statistics page
+      if (message === '__STATS_RESET__') {
+        window.electronAPI.resetStats().then(refreshStatsTabs).catch(() => {});
         return;
       }
       if (message === '__HISTORY_CLEAR__') {
@@ -1781,6 +1802,8 @@ let state = {
   downloads: [],       // mirror of the main-process download list
   downloadsOpen: false,
   mcp: { enabled: false, listening: false, url: null, error: null }, // the app's MCP server
+  clipboard: { enabled: false, error: null, lastPushAt: null, lastPullAt: null, pushes: 0, pulls: 0 }, // clipboard sync state
+  socksAlive: null, // the SOCKS5 channel of the last probe (null: no dual channel)
   autoConnecting: false,
   probeInFlight: false,
   probePhase: 'idle',
@@ -1876,6 +1899,19 @@ async function init() {
     }
   });
 
+  // Clipboard sync state (shown on the status page and in statistics)
+  window.electronAPI.onClipboardStatus((status) => {
+    state.clipboard = status || state.clipboard;
+    updateTunnelStatusUI();
+  });
+  try {
+    state.clipboard = await window.electronAPI.getClipboardStatus();
+  } catch (err) {
+    console.warn('Failed to get the clipboard status:', err);
+  }
+  // A statistics page, when open, is refreshed every couple of seconds
+  setInterval(refreshStatsTabs, 2000);
+
   // Downloads list and page zoom come from the main process
   window.electronAPI.onDownloadsChanged((list) => {
     state.downloads = list || [];
@@ -1966,6 +2002,7 @@ function startConnectionProbe() {
       const result = await window.electronAPI.probe();
       state.tunnelAlive = !!result.tunnelAlive;
       state.proxyAlive = !!result.proxyAlive;
+      state.socksAlive = result.socksAlive === undefined ? null : !!result.socksAlive;
       state.proxyReason = state.tunnelAlive && !state.proxyAlive ? (result.proxyReason || 'silent') : null;
       state.lastProbeAt = Date.now();
 
@@ -2053,6 +2090,10 @@ function buildTunnelSnapshot() {
   const sshPort = state.config.sshPort || 8022;
   const sshRemotePort = state.config.sshRemotePort || 8022;
   const proxyType = (state.config.proxyType || 'http').toUpperCase();
+  const socksLocalPort = state.config.socksPort ? (localPort < 65535 ? localPort + 1 : localPort - 1) : null;
+  const socksRoute = state.config.socksPort
+    ? `127.0.0.1:${socksLocalPort} -> phone:${state.config.socksPort} (SOCKS5)${state.socksAlive === false ? ' — down' : ''}`
+    : '';
   const terminalMode = terminalPanel && terminalPanel.mode === 'ssh' ? 'ssh' : 'adb';
   // Only a probe can declare the phone's proxy dead; right after a (re)connect
   // proxyReason is null and the tunnel shows Online until the next probe.
@@ -2129,6 +2170,8 @@ function buildTunnelSnapshot() {
     proxyStatusLabel,
     proxyStatusTone,
     proxyRoute: `127.0.0.1:${localPort} -> phone:${remotePort} (${proxyType})`,
+    socksRoute,
+    clipboard: clipboardLine(),
     probeLabel,
     sshStatusLabel: terminalState.label,
     sshStatusTone: terminalState.tone,
@@ -2141,6 +2184,15 @@ function buildTunnelSnapshot() {
 
 // The tunnel panel lives on the ADB status page (adb-status-page.html); keep every
 // open copy of it current.
+// One line about clipboard sync for the status page: what moved last, or why not
+function clipboardLine() {
+  const c = state.clipboard || {};
+  if (!c.enabled) return 'Off (Settings → Clipboard Sync)';
+  if (c.error) return `Not working: ${c.error}`;
+  const time = (ts) => (ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—');
+  return `PC → phone ${time(c.lastPushAt)} · phone → PC ${time(c.lastPullAt)}`;
+}
+
 function updateTunnelStatusUI() {
   pushAdbStatusToAllStatusTabs();
 }
@@ -2204,6 +2256,7 @@ function setupEventListeners() {
   // Connection status chip - show the ADB status page (one tab, reused)
   elements.connectionStatus.addEventListener('click', () => openInternalPage('adb-status'));
   elements.btnHistory.addEventListener('click', () => openInternalPage('history'));
+  elements.btnStats.addEventListener('click', () => openInternalPage('stats'));
   elements.btnDownloads.addEventListener('click', () => toggleDownloads());
   elements.btnClearDownloads.addEventListener('click', clearFinishedDownloads);
   elements.zoomIndicator.addEventListener('click', () => zoomActive('reset'));
@@ -2242,6 +2295,7 @@ function setupEventListeners() {
       state.activeTunnelConfig = {
         localPort: status.localPort,
         remotePort: status.remotePort,
+        socksPort: status.socksPort || 0,
         proxyType: status.proxyType,
         deviceId: status.deviceId || ''
       };
@@ -2682,6 +2736,7 @@ async function autoConnect() {
       state.activeTunnelConfig = {
         localPort: state.config.localPort,
         remotePort: state.config.remotePort,
+        socksPort: state.config.socksPort || 0,
         proxyType: state.config.proxyType,
         deviceId: state.config.deviceId || ''
       };
@@ -2807,6 +2862,7 @@ function updateConnectionUI() {
   if (device) lines.unshift(`Device: ${device.id} (${device.type || 'usb'})`);
   if (state.adbError && state.adbError.fatal === false) lines.push(state.adbError.message);
   if (state.proxyReason) lines.push(proxyDownMessage());
+  if (state.socksAlive === false) lines.push('SOCKS5 channel is down');
   elements.connectionStatus.title = lines.join('\n');
 
   pushAdbStatusToAllStatusTabs();
@@ -2846,6 +2902,7 @@ async function persistConfig() {
     active &&
     (active.localPort !== state.config.localPort ||
       active.remotePort !== state.config.remotePort ||
+      (active.socksPort || 0) !== (state.config.socksPort || 0) ||
       active.proxyType !== state.config.proxyType ||
       (active.deviceId || '') !== (state.config.deviceId || ''))
   ) {
@@ -2864,6 +2921,8 @@ function updateSettingsUI() {
   elements.settingsProxyPort.value = state.config.localPort;
   elements.settingsRemotePort.value = state.config.remotePort;
   elements.settingsProxyType.value = state.config.proxyType;
+  const socksPortInput = document.getElementById('settings-socks-port');
+  if (socksPortInput) socksPortInput.value = state.config.socksPort || 0;
 
   // Device picker (devices come and go while the app runs)
   renderDeviceOptions(document.getElementById('settings-device'));
@@ -3048,6 +3107,8 @@ async function saveSettings() {
   state.config.localPort = parseInt(elements.settingsProxyPort.value) || 7890;
   state.config.remotePort = parseInt(elements.settingsRemotePort.value) || 7890;
   state.config.proxyType = elements.settingsProxyType.value;
+  const socksPortInput = document.getElementById('settings-socks-port');
+  state.config.socksPort = Math.max(0, parseInt(socksPortInput && socksPortInput.value, 10) || 0);
 
   // Device
   const deviceSelect = document.getElementById('settings-device');

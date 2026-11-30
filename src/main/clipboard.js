@@ -1,14 +1,26 @@
-const { clipboard } = require('electron');
+// Clipboard sync between the PC and the phone, through the adb binary. It used to
+// go through adbkit, whose native usb addon does not load in every packaged build,
+// and without it both directions were silently dead; the adb binary is what
+// everything else already relies on. Android 12+ has `cmd clipboard`; an older
+// phone says so in status.error instead of quietly doing nothing.
+const { EventEmitter } = require('events');
+const { spawn } = require('child_process');
 
-class ClipboardManager {
-  constructor(adbManager) {
+const POLL_MS = 2000;
+const CMD_TIMEOUT_MS = 5000;
+const UNSUPPORTED = 'the phone does not support "cmd clipboard" (Android 12+ needed)';
+
+class ClipboardManager extends EventEmitter {
+  constructor(adbManager, clipboard) {
+    super();
     this.adbManager = adbManager;
+    this.clipboard = clipboard; // electron's clipboard, injected for tests
     this.enabled = false;
     this.pollInterval = null;
     this.lastPcClipboard = '';
     this.lastPhoneClipboard = '';
-    this.POLL_MS = 1500;
-    this._polling = false; // guard against overlapping polls
+    this._polling = false;
+    this.status = { error: null, lastPushAt: null, lastPullAt: null, pushes: 0, pulls: 0 };
   }
 
   /**
@@ -22,116 +34,92 @@ class ClipboardManager {
       this._stopPolling();
     }
     console.log(`[Clipboard] Sync ${enabled ? 'enabled' : 'disabled'}`);
+    this._emitStatus();
   }
 
-  /**
-   * Run a shell command on the device via adbkit client.shell().
-   * Returns stdout as a string. Resolves with empty string on error.
-   */
-  async _shellCmd(deviceId, command) {
-    try {
-      const client = this.adbManager.client;
-      if (!client) {
-        console.warn('[Clipboard] No adbkit client available');
-        return '';
-      }
+  getStatus() {
+    return { enabled: this.enabled, ...this.status };
+  }
 
-      // Bound the transport too, not just the read: a hung shell would keep
-      // _polling true forever and silently stop the sync.
-      const stream = await Promise.race([
-        client.shell(deviceId, command),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('adb shell timed out')), 3000))
-      ]);
+  _emitStatus() {
+    this.emit('status', this.getStatus());
+  }
 
-      // Read stream to string with timeout
-      return await new Promise((resolve) => {
-        let out = '';
-        const timeout = setTimeout(() => {
-          stream.destroy();
-          console.warn('[Clipboard] shell command timed out');
-          resolve(out);
-        }, 3000);
-
-        stream.on('data', (chunk) => { out += chunk.toString(); });
-        stream.on('end', () => {
-          clearTimeout(timeout);
-          resolve(out);
-        });
-        stream.on('error', (err) => {
-          clearTimeout(timeout);
-          console.warn('[Clipboard] shell stream error:', err.message);
-          resolve(out);
-        });
-      });
-    } catch (err) {
-      console.error('[Clipboard] shell error:', err.message);
-      return '';
+  _fail(message) {
+    const text = String(message).slice(0, 300);
+    if (this.status.error !== text) {
+      this.status.error = text;
+      console.warn('[Clipboard]', text);
+      this._emitStatus();
     }
   }
 
+  _ok() {
+    if (this.status.error) {
+      this.status.error = null;
+      this._emitStatus();
+    }
+  }
+
+  // Runs `adb -s <serial> shell <args>` and answers { code, stdout, stderr }.
+  _shell(args) {
+    const device = this.adbManager.getDevice();
+    const adbPath = this.adbManager.getAdbPath();
+    if (!device) {
+      return Promise.resolve({ code: -1, stdout: '', stderr: 'No device' });
+    }
+    return new Promise((resolve) => {
+      const proc = spawn(adbPath, ['-s', device.id, 'shell', ...args], {
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      let stdout = '';
+      let stderr = '';
+      let settled = false;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      };
+      proc.stdout.on('data', (data) => { stdout += data.toString(); });
+      proc.stderr.on('data', (data) => { stderr += data.toString(); });
+      proc.on('error', (err) => finish({ code: -1, stdout: '', stderr: err.message }));
+      proc.on('close', (code) => finish({ code, stdout, stderr }));
+      const timer = setTimeout(() => {
+        proc.kill();
+        finish({ code: -1, stdout, stderr: `adb shell timed out after ${CMD_TIMEOUT_MS}ms` });
+      }, CMD_TIMEOUT_MS);
+    });
+  }
+
   /**
-   * Read current clipboard text from the Android device.
-   * Uses `cmd clipboard get-text` (Android 12+).
-   * Falls back to `service call clipboard 2` for older devices.
+   * Read the phone's clipboard text (Android 12+: `cmd clipboard get-text`).
+   * '' when there is none, or when it cannot be read (status.error says why).
    */
   async getPhoneClipboard() {
-    if (!this.adbManager || !this.adbManager.client) return '';
-
-    const device = this.adbManager.getDevice();
-    if (!device) return '';
-
-    // Try Android 12+ method first
-    let out = await this._shellCmd(device.id, 'cmd clipboard get-text');
-    out = out.trim();
-
-    // cmd clipboard get-text prints the text directly, or nothing/error
-    if (out && !out.startsWith('Error') && !out.startsWith('Exception') && !out.includes('not found')) {
-        return out;
+    const r = await this._shell(['cmd', 'clipboard', 'get-text']);
+    if (r.code !== 0) {
+      this._fail(/unknown command|not found|unrecognized/i.test(r.stdout + r.stderr) ? UNSUPPORTED : `phone: ${(r.stderr || r.stdout).trim()}`);
+      return '';
     }
-
-    // Fallback: parse service call clipboard 2 output
-    const raw = await this._shellCmd(device.id, 'service call clipboard 2 s16 com.android.shell');
-    const match = raw.match(/'([^']*)'/);
-    if (match) {
-      let content = match[1];
-      // Only strip dots if they appear in the UTF-16 alternating pattern
-      if (/^([^.]\.)+(.[^.])?$/.test(content)) {
-        content = content.replace(/\./g, '');
-      }
-      return content.trim();
+    const out = r.stdout.replace(/\r?\n$/, '');
+    if (/^(Error|Exception|Unknown command)/.test(out)) {
+      this._fail(`phone: ${out.slice(0, 200)}`);
+      return '';
     }
-
-    return '';
+    return out;
   }
 
   /**
-   * Write text to the Android device clipboard.
-   * Uses `cmd clipboard set-text` (Android 12+).
-   * Falls back to `am broadcast` with escaped text.
+   * Write text to the phone's clipboard (Android 12+: `cmd clipboard set-text`).
    */
   async setPhoneClipboard(text) {
-    if (!this.adbManager || !this.adbManager.client) return false;
-
-    const device = this.adbManager.getDevice();
-    if (!device) return false;
-
-    // Escape single quotes for shell
     const escaped = text.replace(/'/g, "'\\''");
-
-    // Try Android 12+ method
-    const out = await this._shellCmd(device.id, `cmd clipboard set-text '${escaped}'`);
-
-    if (!out.includes('Error') && !out.includes('Exception')) {
-      console.log('[Clipboard] PC -> Phone: set via cmd clipboard');
-      return true;
+    const r = await this._shell(['cmd', 'clipboard', 'set-text', `'${escaped}'`]);
+    if (r.code !== 0) {
+      this._fail(/unknown command|not found|unrecognized/i.test(r.stdout + r.stderr) ? UNSUPPORTED : `phone: ${(r.stderr || r.stdout).trim()}`);
+      return false;
     }
-
-    // Fallback: use am broadcast with intent extra
-    const fallbackOut = await this._shellCmd(device.id,
-      `am broadcast -a clipper.set -e text '${escaped}' 2>/dev/null; ` +
-      `input keyevent 0 2>/dev/null`
-    );
-    console.log('[Clipboard] PC -> Phone fallback:', fallbackOut.trim() || '(no output)');
     return true;
   }
 
@@ -139,11 +127,12 @@ class ClipboardManager {
     if (this.pollInterval) return;
 
     // Snapshot current state so we don't immediately sync on enable
-    this.lastPcClipboard = clipboard.readText();
+    this.lastPcClipboard = this.clipboard.readText();
     this.lastPhoneClipboard = '';
 
-    this.pollInterval = setInterval(() => this._poll(), this.POLL_MS);
+    this.pollInterval = setInterval(() => this._poll(), POLL_MS);
     console.log('[Clipboard] Polling started');
+    this._poll();
   }
 
   _stopPolling() {
@@ -155,35 +144,41 @@ class ClipboardManager {
   }
 
   async _poll() {
-    // Prevent overlapping polls (adb commands can take >1.5s)
+    // Prevent overlapping polls (adb commands can take >1 poll)
     if (this._polling) return;
     this._polling = true;
 
     try {
-      // Check PC clipboard
-      const pcText = clipboard.readText();
+      // PC -> Phone: the PC clipboard changed
+      const pcText = this.clipboard.readText();
       if (pcText && pcText !== this.lastPcClipboard) {
         this.lastPcClipboard = pcText;
-        console.log('[Clipboard] PC clipboard changed, pushing to phone');
-        await this.setPhoneClipboard(pcText);
-        this.lastPhoneClipboard = pcText; // Avoid echo-back
-        this._polling = false;
+        if (await this.setPhoneClipboard(pcText)) {
+          this.lastPhoneClipboard = pcText; // Avoid echo-back
+          this.status.lastPushAt = Date.now();
+          this.status.pushes += 1;
+          this._ok();
+          this._emitStatus();
+        }
         return;
       }
 
-      // Check phone clipboard
+      // Phone -> PC: the phone clipboard changed
       const phoneText = await this.getPhoneClipboard();
       if (phoneText && phoneText !== this.lastPhoneClipboard && phoneText !== this.lastPcClipboard) {
         this.lastPhoneClipboard = phoneText;
-        console.log('[Clipboard] Phone clipboard changed, pulling to PC');
-        clipboard.writeText(phoneText);
+        this.clipboard.writeText(phoneText);
         this.lastPcClipboard = phoneText; // Avoid echo-back
+        this.status.lastPullAt = Date.now();
+        this.status.pulls += 1;
+        this._ok();
+        this._emitStatus();
       }
     } catch (err) {
-      console.error('[Clipboard] Poll error:', err.message);
+      this._fail(err.message);
+    } finally {
+      this._polling = false;
     }
-
-    this._polling = false;
   }
 
   destroy() {

@@ -11,6 +11,7 @@ const DEFAULTS = {
   deviceId: '',
   sshPort: 8022,
   sshRemotePort: 8022,
+  socksPort: 0, // phone's SOCKS5 port for the second channel; 0 = off
   mcpEnabled: false, // the MCP server inside the app (on by default for npm start)
   mcpPort: 8787
 };
@@ -26,6 +27,8 @@ function sanitize(config = {}) {
   out.proxyType = config.proxyType === 'socks5' ? 'socks5' : 'http';
   out.clipboardSync = config.clipboardSync === true;
   out.deviceId = typeof config.deviceId === 'string' ? config.deviceId : '';
+  const socks = Number(config.socksPort);
+  out.socksPort = Number.isInteger(socks) && socks >= 0 && socks <= 65535 ? socks : 0;
   out.mcpEnabled = config.mcpEnabled === true;
   return out;
 }

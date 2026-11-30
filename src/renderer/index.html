@@ -59,6 +59,13 @@
           </svg>
         </button>
 
+        <!-- Statistics Button -->
+        <button id="btn-stats" class="btn-tool" title="Statistics" aria-label="Statistics">
+          <svg viewBox="0 0 24 24" width="18" height="18">
+            <path fill="currentColor" d="M4 9h4v11H4zm12-6h4v17h-4zm-6 8h4v9h-4z"/>
+          </svg>
+        </button>
+
         <!-- Downloads Button (badge = running downloads) -->
         <button id="btn-downloads" class="btn-tool btn-downloads" title="Downloads" aria-label="Downloads">
           <svg viewBox="0 0 24 24" width="18" height="18">
@@ -213,6 +220,11 @@
               <option value="socks5">SOCKS5</option>
             </select>
           </div>
+          <div class="setting-row">
+            <label for="settings-socks-port">Phone SOCKS5 Port <span class="setting-hint-inline">(optional)</span></label>
+            <input type="number" id="settings-socks-port" value="0" min="0" max="65535" placeholder="0">
+          </div>
+          <p class="setting-hint">Dual channel: with a SOCKS5 port set, http/https go through the main channel and everything else (websockets) through SOCKS5, forwarded on the next local port. 0 = off.</p>
         </div>
 
         <div class="setting-group">

@@ -6,8 +6,28 @@
 //   exit       end the shell
 //   anything else: "echo: <line>"
 const readline = require('readline');
+const fs = require('fs');
 
 const args = process.argv.slice(2);
+
+// Plays the phone's clipboard for test/clipboard.test.js: `cmd clipboard get-text`
+// prints FAKE_CLIP_FILE, set-text '<text>' writes it; FAKE_CLIP_UNSUPPORTED=1 makes
+// it an Android 11 phone that has no such command.
+if (args.includes('clipboard')) {
+  const file = process.env.FAKE_CLIP_FILE;
+  if (process.env.FAKE_CLIP_UNSUPPORTED) {
+    process.stdout.write('Unknown command: clipboard\n');
+    process.exit(1);
+  }
+  if (args.includes('set-text')) {
+    const text = args[args.length - 1].replace(/^'|'$/g, '').replace(/'\\''/g, "'");
+    fs.writeFileSync(file, text);
+  } else {
+    process.stdout.write(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') + '\n' : '');
+  }
+  process.exit(0);
+}
+
 process.stdout.write(`fake-adb shell ${args.join(' ')}\n`);
 
 const rl = readline.createInterface({ input: process.stdin, terminal: false });

@@ -65,9 +65,12 @@
 <td width="50%">
 
 ### 🔒 Proxy Support
-- HTTP & SOCKS5 protocols
+- HTTP & SOCKS5 protocols, or both at once (dual channel: http/https over one, websockets over the other)
 - Works with Clash, V2Ray, Shadowsocks
 - Local port (`127.0.0.1:7890`) usable by any other app; env-var commands in Settings
+
+### 📊 Statistics
+- Requests, bytes up/down, cache hits, errors, per-minute bars, top hosts, tunnel probes and uptime
 
 ### 🤖 Agent Control (MCP)
 - Built-in MCP server: an AI agent reads and operates the app's pages (tabs, snapshots with refs, clicks, typing, screenshots, evaluate) and the app itself (tunnel, settings, terminals, logs)
