@@ -1,8 +1,7 @@
 const { spawn } = require('child_process');
 
 class PortForwarder {
-  constructor(client, adbPath) {
-    this.client = client;
+  constructor(adbPath) {
     this.adbPath = adbPath;
     this.activeForwards = new Map(); // deviceId -> [{localPort, remotePort, owned}]
   }
@@ -89,12 +88,6 @@ class PortForwarder {
     });
   }
 
-  async _findExistingForward(deviceId, localPort) {
-    const localEndpoint = `tcp:${localPort}`;
-    const forwards = await this.listForwards(deviceId);
-    return forwards.find(forward => forward.local === localEndpoint) || null;
-  }
-
   /**
    * Create a port forward
    * @param {string} deviceId - Device serial number
@@ -110,21 +103,19 @@ class PortForwarder {
     const remoteEndpoint = `tcp:${remotePort}`;
 
     try {
-      const existingForward = await this._findExistingForward(deviceId, localPort);
-      if (existingForward) {
-        if (existingForward.remote === remoteEndpoint) {
+      // Look across every device, not just this one: a stale forward on the same
+      // local port (USB vs Wi-Fi serial for the same phone, a previous crashed run)
+      // keeps the port bound and `adb forward` fails with "cannot bind".
+      const [existing] = (await this.listForwards()).filter(forward => forward.local === localEndpoint);
+      if (existing) {
+        if (existing.serial === deviceId && existing.remote === remoteEndpoint) {
           this._upsertTrackedForward(deviceId, localPort, remotePort, false);
           console.log(`[ADB] Port forward already exists, skipping: ${deviceId} ${localEndpoint} -> ${remoteEndpoint}`);
           return true;
         }
 
-        const trackedForward = this._getTrackedForward(deviceId, localPort);
-        if (trackedForward && trackedForward.owned) {
-          console.warn(`[ADB] Port forward conflict detected on owned forward, recreating: ${deviceId} ${localEndpoint} -> ${existingForward.remote} (expected ${remoteEndpoint})`);
-          await this.removeForward(deviceId, localPort);
-        } else {
-          throw new Error(`Local port ${localPort} is already forwarded to ${existingForward.remote}. Reconfigure the port or remove the existing adb forward.`);
-        }
+        console.warn(`[ADB] Replacing forward ${existing.serial} ${existing.local} -> ${existing.remote} with ${deviceId} ${localEndpoint} -> ${remoteEndpoint}`);
+        await this._removeForwardOnDevice(existing.serial, localPort);
       }
 
       await this._runAdb(['-s', deviceId, 'forward', localEndpoint, remoteEndpoint]);
@@ -140,7 +131,7 @@ class PortForwarder {
   }
 
   /**
-   * Remove a port forward using adbkit client
+   * Remove a port forward
    * @param {string} deviceId - Device serial number
    * @param {number} localPort - Local port that was forwarded
    */
@@ -156,21 +147,26 @@ class PortForwarder {
       return true;
     }
 
+    await this._removeForwardOnDevice(deviceId, localPort);
+    console.log(`[ADB] Port forward removed: ${deviceId} tcp:${localPort}`);
+    return true;
+  }
+
+  /**
+   * Remove whatever binds a local port on a device, tracked or not. A missing
+   * forward is fine: the transport may be gone, which takes the forward with it.
+   */
+  async _removeForwardOnDevice(deviceId, localPort) {
     try {
       console.log(`[ADB] Removing forward: tcp:${localPort}`);
       await this._runAdb(['-s', deviceId, 'forward', '--remove', `tcp:${localPort}`], {
         allowFailure: true
       });
     } catch (err) {
-      // If transport fails, the forward is likely already gone
       console.log(`[ADB] Forward tcp:${localPort} not found or already removed`);
     }
 
-    // Remove from tracking regardless
     this._removeTrackedForward(deviceId, localPort);
-
-    console.log(`[ADB] Port forward removed: ${deviceId} tcp:${localPort}`);
-    return true;
   }
 
   /**

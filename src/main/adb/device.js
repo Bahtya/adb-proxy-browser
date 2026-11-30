@@ -74,6 +74,8 @@ class DeviceManager extends EventEmitter {
     this._healthCheckInterval = null;
     this._reconnecting = false;
     this._restartAttempts = 0;
+    this._gaveUp = false;
+    this._devicesSig = '';
     this._backgroundRefreshTimeout = null;
     this._backgroundRefreshRemaining = 0;
   }
@@ -294,7 +296,14 @@ class DeviceManager extends EventEmitter {
         console.log('[ADB] Server recovered');
         this._serverRunning = true;
         this._restartAttempts = 0;
+        this._gaveUp = false;
         this.emit('server:started');
+      }
+
+      // No tracker (adbkit failed to load, or it ended): poll so the device
+      // list still follows plug/unplug instead of freezing at startup.
+      if (this._serverRunning && !this.tracker) {
+        await this._updateDevices();
       }
     }, HEALTH_CHECK_INTERVAL);
 
@@ -318,11 +327,14 @@ class DeviceManager extends EventEmitter {
     if (this._reconnecting) return;
 
     if (this._restartAttempts >= MAX_RESTART_ATTEMPTS) {
-      console.warn(`[ADB] Server restart gave up after ${MAX_RESTART_ATTEMPTS} attempts; stopping retries`);
-      this.emit('server:error', {
-        message: `ADB server restart failed repeatedly (after ${MAX_RESTART_ATTEMPTS} attempts).`,
-        help: 'Please start the ADB server manually, e.g. run "adb start-server" from a terminal, then reconnect.'
-      });
+      if (!this._gaveUp) {
+        this._gaveUp = true;
+        console.warn(`[ADB] Server restart gave up after ${MAX_RESTART_ATTEMPTS} attempts; stopping retries`);
+        this.emit('server:error', {
+          message: `ADB server restart failed repeatedly (after ${MAX_RESTART_ATTEMPTS} attempts).`,
+          help: 'Please start the ADB server manually, e.g. run "adb start-server" from a terminal, then reconnect.'
+        });
+      }
       return;
     }
 
@@ -330,23 +342,17 @@ class DeviceManager extends EventEmitter {
     this._reconnecting = true;
 
     try {
-      // Stop current tracking
-      if (this.tracker) {
-        try {
-          await this.tracker.end();
-        } catch (e) {
-          // Ignore
-        }
-        this.tracker = null;
-      }
-
-      // Restart server
+      // Restart server. _startAdbServer resolves {ok, message, help}, so a
+      // failed start must not count as recovered or the attempt cap never hits.
       const started = await this._startAdbServer();
-      if (started) {
+      if (!started.ok) {
+        console.error('[ADB] Server restart attempt failed:', started.message);
+      } else {
         this._serverRunning = true;
         this._restartAttempts = 0;
+        this._gaveUp = false;
 
-        // Reinitialize adbkit and tracking
+        // Reinitialize tracking (_startTracking retires the stale tracker first)
         if (this.client) {
           await this._startTracking();
           this.emit('server:restarted');
@@ -365,32 +371,44 @@ class DeviceManager extends EventEmitter {
   async _startTracking() {
     if (!this.client) return;
 
-    this.tracker = await this.client.trackDevices();
+    // Retire a previous tracker (retry(), server restart) so two never run at once.
+    if (this.tracker) {
+      try {
+        await this.tracker.end();
+      } catch (e) {
+        // Ignore
+      }
+      this.tracker = null;
+    }
 
-    this.tracker.on('add', (device) => {
+    const tracker = await this.client.trackDevices();
+    this.tracker = tracker;
+
+    tracker.on('add', (device) => {
       console.log(`[ADB] Device connected: ${device.id} (${device.type})`);
       this._updateDevices();
       this.emit('device:connected', device);
     });
 
-    this.tracker.on('remove', (device) => {
+    tracker.on('remove', (device) => {
       console.log(`[ADB] Device disconnected: ${device.id}`);
       this._updateDevices();
       this.emit('device:disconnected', device);
     });
 
-    this.tracker.on('change', (device) => {
+    tracker.on('change', (device) => {
       console.log(`[ADB] Device changed: ${device.id} (${device.type})`);
       this._updateDevices();
       this.emit('device:changed', device);
     });
 
-    this.tracker.on('end', () => {
+    tracker.on('end', () => {
       console.log('[ADB] Device tracking ended');
-      this.tracker = null;
+      // A retired tracker's 'end' must not clear its replacement.
+      if (this.tracker === tracker) this.tracker = null;
     });
 
-    this.tracker.on('error', (err) => {
+    tracker.on('error', (err) => {
       console.error('[ADB] Tracker error:', err.message);
     });
 
@@ -417,27 +435,23 @@ class DeviceManager extends EventEmitter {
    */
   async _updateDevices() {
     let devices = await this._listDevicesViaAdbBinary();
-    if (devices.length > 0) {
-      this.devices = devices;
-      this.emit('devices:updated', this.devices);
-      return this.devices;
+    if (devices.length === 0 && this.client) {
+      try {
+        devices = await this.client.listDevices();
+      } catch (err) {
+        console.error('[ADB] Failed to list devices via adbkit:', err.message);
+        return this.devices;
+      }
     }
 
-    if (!this.client) {
-      this.devices = [];
-      this.emit('devices:updated', this.devices);
-      return this.devices;
-    }
-
-    try {
-      devices = await this.client.listDevices();
+    // Announce only on change: the health-check poll calls this every few seconds.
+    const sig = devices.map(d => `${d.id}:${d.type}`).join(',');
+    if (sig !== this._devicesSig) {
+      this._devicesSig = sig;
       this.devices = devices;
       this.emit('devices:updated', this.devices);
-      return this.devices;
-    } catch (err) {
-      console.error('[ADB] Failed to list devices via adbkit:', err.message);
-      return this.devices;
     }
+    return this.devices;
   }
 
   async _listDevicesViaAdbBinary() {
@@ -581,6 +595,7 @@ class DeviceManager extends EventEmitter {
 
     this.client = null;
     this.devices = [];
+    this._devicesSig = '';
     this._serverRunning = false;
 
     console.log('[ADB] Device manager closed');

@@ -2224,9 +2224,10 @@ async function init() {
   startConnectionProbe();
 }
 
-// Poll the main process every 2s: TCP-connect to the tunnel port to verify
-// the ADB forward is still alive. Updates status bar and triggers auto-reconnect
-// when the tunnel drops.
+// Poll the main process every 2s (6s while the terminal is active, but never paused:
+// a tunnel drop must still be caught while the user is in the terminal): TCP-connect
+// to the tunnel port to verify the ADB forward is still alive. Updates status bar and
+// triggers auto-reconnect when the tunnel drops.
 function startConnectionProbe() {
   const PROBE_INTERVAL = 2000;
   const TERMINAL_ACTIVE_INTERVAL = 6000;
@@ -2235,13 +2236,6 @@ function startConnectionProbe() {
     const interval = isTerminalInteractionActive() ? TERMINAL_ACTIVE_INTERVAL : PROBE_INTERVAL;
 
     if (state.autoConnecting || state.probeInFlight) {
-      setTimeout(probe, interval);
-      return;
-    }
-
-    if (isTerminalInteractionActive()) {
-      setProbeState('paused', 'Probe slowed down while terminal input is active.');
-      updateTunnelStatusUI();
       setTimeout(probe, interval);
       return;
     }
@@ -2265,10 +2259,13 @@ function startConnectionProbe() {
       const wasConnected = state.connected;
 
       if (result.connected) {
-        // Tunnel is alive
+        // Still connected: tunnelAlive=false means one missed check (main process
+        // only tears down after two in a row), so say so instead of "reachable".
         state.connected = true;
         state.lastConnectError = '';
-        setProbeState('online', `Tunnel reachable at ${formatClock(state.lastProbeAt)}.`);
+        setProbeState(result.tunnelAlive ? 'online' : 'degraded', result.tunnelAlive
+          ? `Tunnel reachable at ${formatClock(state.lastProbeAt)}.`
+          : 'Tunnel check failed once; confirming before reconnecting.');
         if (!wasConnected) updateConnectionUI();
       } else {
         // Tunnel is down or was never up
@@ -2351,8 +2348,6 @@ function buildTunnelSnapshot() {
     probeLabel = `Reachable at ${formatClock(state.lastProbeAt)}`;
   } else if (state.probePhase === 'probing') {
     probeLabel = 'Checking tunnel reachability...';
-  } else if (state.probePhase === 'paused') {
-    probeLabel = 'Probe paused during active terminal input';
   } else if (state.autoConnecting) {
     probeLabel = state.probeMessage || 'Waiting for proxy tunnel';
   } else if (state.devices.length > 0 && state.lastProbeAt) {
@@ -2418,13 +2413,13 @@ function updateStatusBarProbe(result) {
   const indicator = elements.connectionStatus.querySelector('.status-indicator');
   const text = elements.connectionStatus.querySelector('.status-text');
 
-  if (result.connected) {
+  if (result.connected && result.tunnelAlive) {
     indicator.className = 'status-indicator connected';
     text.textContent = 'Online';
   } else if (state.autoConnecting) {
     indicator.className = 'status-indicator connecting';
     text.textContent = 'Reconnecting';
-  } else if (state.probeInFlight || state.probePhase === 'probing') {
+  } else if (state.probeInFlight || state.probePhase === 'probing' || result.connected) {
     indicator.className = 'status-indicator connecting';
     text.textContent = 'Checking';
   } else if (result.devices && result.devices.length > 0) {

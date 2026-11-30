@@ -30,16 +30,16 @@ class AdbManager {
       // This will check if ADB server is running before loading adbkit
       await this.deviceManager.init();
 
-      // If server is not running, deviceManager.client will be null
-      if (!this.deviceManager.client) {
+      if (!this.deviceManager.isServerRunning()) {
         console.warn('[ADB] ADB server not available, running in offline mode');
         return;
       }
 
+      // client is null when adbkit failed to load; forwarding only needs the adb
+      // binary, so stay usable and just lose live tracking / clipboard.
       this.client = this.deviceManager.client;
 
-      // Initialize port forwarder with client
-      this.portForwarder = new PortForwarder(this.client, this.deviceManager.getAdbPath());
+      this.portForwarder = new PortForwarder(this.deviceManager.getAdbPath());
 
       this.initialized = true;
       this.serverError = null;
@@ -112,19 +112,15 @@ class AdbManager {
    * Remove port forward
    */
   async removeForward(localPort, deviceId = null) {
-    if (!this.initialized || !this.portForwarder) {
-      throw new Error('ADB not ready');
-    }
+    if (!this.initialized || !this.portForwarder) return false;
 
-    const device = deviceId
-      ? this.deviceManager.getDeviceById(deviceId)
-      : this.deviceManager.getFirstDevice();
+    // Use the serial we were given even if the device is gone: the forward may
+    // still be listed, and tracking has to be cleared either way.
+    const device = deviceId ? null : this.deviceManager.getFirstDevice();
+    const serial = deviceId || (device && device.id);
+    if (!serial) return false;
 
-    if (!device) {
-      throw new Error('No device connected');
-    }
-
-    return this.portForwarder.removeForward(device.id, localPort);
+    return this.portForwarder.removeForward(serial, localPort);
   }
 
   /**
