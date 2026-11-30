@@ -10,10 +10,12 @@ const DEFAULTS = {
   clipboardSync: false,
   deviceId: '',
   sshPort: 8022,
-  sshRemotePort: 8022
+  sshRemotePort: 8022,
+  mcpEnabled: false, // the MCP server inside the app (on by default for npm start)
+  mcpPort: 8787
 };
 
-const PORT_KEYS = ['localPort', 'remotePort', 'sshPort', 'sshRemotePort'];
+const PORT_KEYS = ['localPort', 'remotePort', 'sshPort', 'sshRemotePort', 'mcpPort'];
 
 function sanitize(config = {}) {
   const out = { ...DEFAULTS };
@@ -24,6 +26,7 @@ function sanitize(config = {}) {
   out.proxyType = config.proxyType === 'socks5' ? 'socks5' : 'http';
   out.clipboardSync = config.clipboardSync === true;
   out.deviceId = typeof config.deviceId === 'string' ? config.deviceId : '';
+  out.mcpEnabled = config.mcpEnabled === true;
   return out;
 }
 

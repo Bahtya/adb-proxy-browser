@@ -59,6 +59,10 @@ async function sessionsKeepSeparateStreams() {
   assert.ok(!got.get(a).includes('echo: two'), 'a must not see b\'s output');
   assert.ok(!got.get(b).includes('echo: one'), 'b must not see a\'s output');
   assert.ok(got.get(a).endsWith('echo: one\n'), 'xterm Enter (\\r) is written to adb as \\n');
+  // the MCP app tool reads a session's recent output from main
+  assert.ok(tm.readTail(a, 100).includes('echo: one'), 'readTail has the latest output');
+  assert.strictEqual(tm.list().length, 2);
+  assert.strictEqual(tm.readTail('nope'), null);
 
   await tm.closeAll();
   assert.strictEqual(tm.count, 0);

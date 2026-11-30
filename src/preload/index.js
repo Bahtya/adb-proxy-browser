@@ -64,6 +64,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openLogFolder: () => ipcRenderer.invoke('log:openFolder'),
   clearLogs: () => ipcRenderer.invoke('log:clear'),
 
+  // The app's own MCP server: status for Settings, tab requests from the server
+  getMcpStatus: () => ipcRenderer.invoke('mcp:getStatus'),
+  onMcpStatus: (callback) => ipcRenderer.on('mcp:status', (event, status) => callback(status)),
+  onMcpRequest: (callback) => ipcRenderer.on('mcp:request', (event, request) => callback(request)),
+  mcpRespond: (id, result) => ipcRenderer.invoke('mcp:respond', id, result),
+
   // SSH credentials (encrypted via safeStorage in main process)
   saveCredentials: (data) => ipcRenderer.invoke('credentials:save', data),
   loadCredentials: () => ipcRenderer.invoke('credentials:load'),

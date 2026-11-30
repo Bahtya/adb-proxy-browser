@@ -17,6 +17,11 @@ const ClipboardManager = require('./clipboard');
 const TerminalManager = require('./terminal');
 const { DownloadManager } = require('./downloads');
 const { createConfigStore, sanitize } = require('./config-store');
+// The MCP server inside the app (browser + app tools over Streamable HTTP)
+const { createMcpServer } = require('./mcp/server');
+const browserTools = require('./mcp/tools');
+const appTools = require('./mcp/app');
+const cdp = require('./mcp/cdp');
 
 // Chromium's own file logging: every console.log/error from the main process lands
 // in <userData>/logs/app.log (truncated per launch). Must be set before app ready.
@@ -254,6 +259,7 @@ let connectionManager = null;
 let trayManager = null;
 let terminalManager = null;
 let downloadManager = null;
+let mcpServer = null;
 let clipboardManager = null;
 
 // History management
@@ -371,6 +377,102 @@ function clearHistory() {
 function deleteHistory(url) {
   saveHistory(loadHistory().filter((item) => item.url !== url));
   return loadHistory();
+}
+
+// ---- MCP: the agent's way into this app and its pages (see mcp/) ----
+// Requests to the renderer, whose tabManager owns the tabs; one answer per id.
+let rendererRequestId = 0;
+const rendererPending = new Map();
+function requestRenderer(kind, args = {}, timeout = 8000) {
+  return new Promise((resolve, reject) => {
+    const id = ++rendererRequestId;
+    const timer = setTimeout(() => {
+      rendererPending.delete(id);
+      reject(new Error(`the app's renderer did not answer ${kind}`));
+    }, timeout);
+    rendererPending.set(id, { resolve, reject, timer });
+    sendToRenderer('mcp:request', { id, kind, args });
+  });
+}
+
+// Off in packaged builds until turned on in Settings (any local process could
+// otherwise drive the browser and run JavaScript in pages); on for npm start
+// or with ADB_PROXY_MCP_PORT=<port>.
+function mcpWanted() {
+  if (process.env.ADB_PROXY_MCP_PORT) return true;
+  if (!app.isPackaged) return true;
+  return !!connectionManager.getConfig().mcpEnabled;
+}
+function mcpPort() {
+  return Number(process.env.ADB_PROXY_MCP_PORT) || connectionManager.getConfig().mcpPort || 8787;
+}
+
+let mcpStatus = { enabled: false, listening: false, url: null, error: null };
+async function syncMcpServer() {
+  const wanted = mcpWanted();
+  mcpStatus = { ...mcpStatus, enabled: wanted, error: null };
+  try {
+    if (wanted && !mcpServer.listening) {
+      const origin = await mcpServer.start(mcpPort());
+      mcpStatus = { ...mcpStatus, listening: true, url: origin + '/mcp' };
+      console.log('[MCP] listening on ' + mcpStatus.url);
+    } else if (!wanted && mcpServer.listening) {
+      await mcpServer.stop();
+      mcpStatus = { ...mcpStatus, listening: false, url: null };
+      console.log('[MCP] stopped');
+    }
+  } catch (err) {
+    mcpStatus = { ...mcpStatus, listening: false, url: null, error: err.message };
+    console.error('[MCP] could not start:', err.message);
+  }
+  sendToRenderer('mcp:status', mcpStatus);
+}
+
+function setupMcp() {
+  cdp.setWebContentsLookup((id) => webContents.fromId(id));
+  browserTools.setTabs({
+    list: () => requestRenderer('tabs.list'),
+    create: (url, opts) => requestRenderer('tabs.create', { url, active: !opts || opts.active !== false }),
+    select: (id) => requestRenderer('tabs.select', { id }),
+    close: (id) => requestRenderer('tabs.close', { id })
+  });
+  appTools.setContext({
+    app,
+    connectionManager: () => connectionManager,
+    terminalManager: () => terminalManager,
+    downloadManager: () => downloadManager,
+    probeTunnel,
+    logFile,
+    runAdb: (args) => connectionManager.adbManager.runAdb(args),
+    zoom: (id, action) => {
+      const contents = webContents.fromId(Number(id));
+      return contents && !contents.isDestroyed() ? zoomStep(contents, action) : null;
+    },
+    devTools: (id) => {
+      const contents = id === null ? mainWindow.webContents : webContents.fromId(Number(id));
+      if (!contents || contents.isDestroyed()) return false;
+      toggleDevTools(contents);
+      return true;
+    },
+    hostEval: (script) => {
+      const fn = /^(async\b\s*)?(function\b|\([^()]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/.test(String(script).trim());
+      return mainWindow.webContents.executeJavaScript(fn ? `(${script})()` : String(script), true);
+    },
+    hostScreenshot: async () => {
+      if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isHidden() || mainWindow.webContents.isCaptured()) return null;
+      return mainWindow.webContents.capturePage();
+    }
+  });
+  mcpServer = createMcpServer({ version: app.getVersion() });
+  ipcMain.handle('mcp:respond', (event, id, result) => {
+    const pending = rendererPending.get(id);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    rendererPending.delete(id);
+    if (result && result.__error) pending.reject(new Error(result.__error));
+    else pending.resolve(result);
+  });
+  ipcMain.handle('mcp:getStatus', () => mcpStatus);
 }
 
 // Page zoom works on the guest webContents; the <webview> tag has no zoom API of its own.
@@ -539,6 +641,7 @@ function setupIpc() {
   // Config: Set
   ipcMain.handle('config:set', (event, config) => {
     connectionManager.setConfig(config);
+    syncMcpServer(); // the MCP server follows the setting
     return true;
   });
 
@@ -846,6 +949,8 @@ app.whenReady().then(async () => {
   await createWindow();
   // Every download in this session (webviews included) goes through the manager
   downloadManager.attach(mainWindow.webContents.session);
+  setupMcp();
+  await syncMcpServer();
   perf.mark(`createWindow() complete (${Date.now() - windowStart}ms)`);
   perf.summary(); // Log sync startup summary (window visible)
 
@@ -937,6 +1042,7 @@ app.on('before-quit', async (event) => {
       console.error('[App] Cleanup failed:', err.message);
     }
   }
+  if (mcpServer) mcpServer.stop();
   quitState = 'done';
   app.quit();
 });

@@ -107,6 +107,17 @@ class AdbManager {
   }
 
   /**
+   * Run adb with arbitrary arguments (for the MCP app tool); never throws on a
+   * non-zero exit, the caller gets { code, stdout, stderr }.
+   */
+  runAdb(args) {
+    if (!this.initialized || !this.portForwarder) {
+      throw new Error('ADB not ready. Please start ADB server first.');
+    }
+    return this.portForwarder._runAdb(args, { allowFailure: true });
+  }
+
+  /**
    * Create port forward
    */
   async forward(localPort, remotePort, deviceId = null) {

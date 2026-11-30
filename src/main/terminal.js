@@ -9,6 +9,8 @@ const { StringDecoder } = require('string_decoder');
 const FLUSH_MS = 16;
 // Idle sessions must not be dropped by a dozing phone or a forgetful NAT.
 const SSH_KEEPALIVE_MS = 30000;
+// How much of each session's output is kept for the MCP app_terminal_read
+const TAIL_CHARS = 16384;
 
 // The usual ssh2 failures, in user terms
 function sshErrorMessage(err) {
@@ -33,6 +35,16 @@ class TerminalManager extends EventEmitter {
 
   get count() {
     return this.sessions.size;
+  }
+
+  // Live sessions with their recent output, for the MCP app tool
+  list() {
+    return [...this.sessions.values()].map((s) => ({ id: s.id, mode: s.mode, device: s.device, tail: s.tail || '' }));
+  }
+
+  readTail(id, chars = 4000) {
+    const session = this.sessions.get(String(id));
+    return session ? (session.tail || '').slice(-chars) : null;
   }
 
   /**
@@ -285,6 +297,7 @@ class TerminalManager extends EventEmitter {
     if (!session.buffer) return;
     const data = session.buffer;
     session.buffer = '';
+    session.tail = ((session.tail || '') + data).slice(-TAIL_CHARS);
     this.emit('data', session.id, data);
   }
 

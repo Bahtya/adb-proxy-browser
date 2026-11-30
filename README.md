@@ -69,6 +69,10 @@
 - Works with Clash, V2Ray, Shadowsocks
 - Local port (`127.0.0.1:7890`) usable by any other app; env-var commands in Settings
 
+### 🤖 Agent Control (MCP)
+- Built-in MCP server: an AI agent reads and operates the app's pages (tabs, snapshots with refs, clicks, typing, screenshots, evaluate) and the app itself (tunnel, settings, terminals, logs)
+- `claude mcp add --transport http adb-proxy-browser http://127.0.0.1:8787/mcp` (enable in Settings; off by default in packaged builds)
+
 ### 💻 Terminal Access
 - Multiple sessions in tabs (ADB shell or SSH to Termux), kept alive while you switch
 - Built-in SSH to Termux

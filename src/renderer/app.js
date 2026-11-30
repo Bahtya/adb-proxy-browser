@@ -1780,6 +1780,7 @@ let state = {
   adbDownload: null,   // progress % while "Auto Download" is running, else null
   downloads: [],       // mirror of the main-process download list
   downloadsOpen: false,
+  mcp: { enabled: false, listening: false, url: null, error: null }, // the app's MCP server
   autoConnecting: false,
   probeInFlight: false,
   probePhase: 'idle',
@@ -1855,6 +1856,24 @@ async function init() {
     state.adbError = error;
     updateDeviceUI();
     updateTunnelStatusUI();
+  });
+
+  // The app's MCP server (Settings → Agent Control) asks the tab manager here
+  window.electronAPI.onMcpStatus((status) => {
+    state.mcp = status || { enabled: false, listening: false, url: null, error: null };
+    renderMcpStatus();
+  });
+  try {
+    state.mcp = await window.electronAPI.getMcpStatus();
+  } catch (err) {
+    console.warn('Failed to get the MCP status:', err);
+  }
+  window.electronAPI.onMcpRequest(async ({ id, kind, args }) => {
+    try {
+      window.electronAPI.mcpRespond(id, await handleMcpTabRequest(kind, args || {}));
+    } catch (err) {
+      window.electronAPI.mcpRespond(id, { __error: String((err && err.message) || err) });
+    }
   });
 
   // Downloads list and page zoom come from the main process
@@ -2858,6 +2877,83 @@ function updateSettingsUI() {
   // Clipboard sync toggle
   const clipboardToggle = document.getElementById('settings-clipboard-sync');
   if (clipboardToggle) clipboardToggle.checked = !!state.config.clipboardSync;
+
+  // MCP server
+  const mcpToggle = document.getElementById('settings-mcp-enabled');
+  if (mcpToggle) mcpToggle.checked = !!state.config.mcpEnabled;
+  const mcpPortInput = document.getElementById('settings-mcp-port');
+  if (mcpPortInput) mcpPortInput.value = state.config.mcpPort || 8787;
+  renderMcpStatus();
+}
+
+// The MCP server's state, as Settings shows it (and the copy button's address)
+function renderMcpStatus() {
+  const urlInput = document.getElementById('settings-mcp-url');
+  const statusEl = document.getElementById('settings-mcp-status');
+  if (!urlInput || !statusEl) return;
+  const mcp = state.mcp || {};
+  urlInput.value = mcp.url || '';
+  if (mcp.error) {
+    statusEl.textContent = 'Could not start: ' + mcp.error;
+    statusEl.classList.add('error');
+  } else if (mcp.listening) {
+    statusEl.textContent = 'Listening. Any MCP client on this computer can connect.';
+    statusEl.classList.remove('error');
+  } else if (mcp.enabled) {
+    statusEl.textContent = 'Starting…';
+    statusEl.classList.remove('error');
+  } else {
+    statusEl.textContent = 'Off.';
+    statusEl.classList.remove('error');
+  }
+}
+
+// Requests from the app's MCP server about the tabs (id = webContents id)
+async function handleMcpTabRequest(kind, args) {
+  const tabByWebContents = (id) => [...tabManager.tabs.entries()].find(([, tab]) => webContentsIdOf(tab.webview) === id) || null;
+  switch (kind) {
+    case 'tabs.list':
+      return [...tabManager.tabs.values()].map((tab) => {
+        let url = '';
+        let title = '';
+        try { url = tab.webview.getURL(); title = tab.webview.getTitle(); } catch (e) { /* not attached yet */ }
+        return { id: webContentsIdOf(tab.webview), url, title, active: tabManager.tabs.get(tabManager.activeTabId) === tab };
+      }).filter((tab) => tab.id);
+    case 'tabs.create': {
+      const previous = tabManager.activeTabId;
+      const tabId = tabManager.createTab(args.url && args.url !== 'about:blank' ? args.url : undefined);
+      const tab = tabManager.tabs.get(tabId);
+      await whenAttached(tab.webview);
+      if (args.active === false && previous && tabManager.tabs.has(previous)) tabManager.switchTab(previous);
+      return { id: webContentsIdOf(tab.webview), url: tab.webview.getURL(), title: tab.webview.getTitle() };
+    }
+    case 'tabs.select': {
+      const found = tabByWebContents(args.id);
+      if (!found) return false;
+      tabManager.switchTab(found[0]);
+      return true;
+    }
+    case 'tabs.close': {
+      const found = tabByWebContents(args.id);
+      if (!found) return false;
+      tabManager.closeTab(found[0]);
+      return true;
+    }
+    default:
+      throw new Error('unknown request ' + kind);
+  }
+}
+
+// A webview is attached a moment after it is inserted; until then it has no id
+function whenAttached(webview) {
+  try {
+    if (webview.getWebContentsId()) return Promise.resolve();
+  } catch (e) { /* not yet */ }
+  return new Promise((resolve) => {
+    const done = () => { webview.removeEventListener('did-attach', done); resolve(); };
+    webview.addEventListener('did-attach', done);
+    setTimeout(done, 5000);
+  });
 }
 
 // Fill the device picker: "" = auto, plus every device ADB reports. A configured
@@ -2882,7 +2978,24 @@ async function openSettings() {
   elements.settingsModal.classList.add('active');
   setupEnvCopyButtons();
   setupLogButtons();
+  setupMcpCopyButton();
+  renderMcpStatus();
   await updateLogPathUI();
+}
+
+function setupMcpCopyButton() {
+  const btn = document.getElementById('btn-copy-mcp');
+  if (!btn || btn.onclick) return;
+  btn.onclick = async () => {
+    const url = (state.mcp && state.mcp.url) || '';
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      btn.title = 'Copied ' + url;
+    } catch (err) {
+      console.error('[Settings] Failed to copy:', err.message);
+    }
+  };
 }
 
 async function updateLogPathUI() {
@@ -2951,6 +3064,12 @@ async function saveSettings() {
   if (clipboardToggle) {
     state.config.clipboardSync = clipboardToggle.checked;
   }
+
+  // MCP server (started/stopped by setConfig in the main process)
+  const mcpToggle = document.getElementById('settings-mcp-enabled');
+  if (mcpToggle) state.config.mcpEnabled = mcpToggle.checked;
+  const mcpPortInput = document.getElementById('settings-mcp-port');
+  if (mcpPortInput) state.config.mcpPort = parseInt(mcpPortInput.value, 10) || 8787;
 
   await persistConfig();
   closeSettings();

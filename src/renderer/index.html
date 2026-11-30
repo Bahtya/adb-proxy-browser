@@ -275,6 +275,35 @@
         </div>
 
         <div class="setting-group">
+          <h4>Agent Control (MCP)</h4>
+          <div class="setting-row">
+            <label for="settings-mcp-enabled">Enable MCP server</label>
+            <label class="toggle-switch">
+              <input type="checkbox" id="settings-mcp-enabled">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <label for="settings-mcp-port">Port</label>
+            <input type="number" id="settings-mcp-port" value="8787" min="1" max="65535">
+          </div>
+          <p class="setting-hint">Lets an AI agent (Claude Code etc.) read and operate the pages in this app and the app itself, from this computer only. Off by default: any local program could drive the browser while it is on. A port change applies after a restart.</p>
+          <div class="setting-row log-path-row">
+            <label>Address</label>
+            <div class="log-path-container">
+              <input type="text" id="settings-mcp-url" readonly placeholder="off">
+              <button class="btn-open-log" id="btn-copy-mcp" title="Copy the MCP address" type="button">
+                <svg viewBox="0 0 24 24" width="16" height="16">
+                  <path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <p class="setting-hint" id="settings-mcp-status"></p>
+          <p class="setting-hint">In Claude Code: <code>claude mcp add --transport http adb-proxy-browser &lt;address&gt;</code></p>
+        </div>
+
+        <div class="setting-group">
           <h4>Log File</h4>
           <div class="setting-row log-path-row">
             <label>Log Path</label>
