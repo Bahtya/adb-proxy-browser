@@ -45,7 +45,7 @@ Browser -> adb forward (local 7890) -> Phone Proxy (remote 7890) -> Internet
 - `config-store.js` - Settings persisted to `<userData>/config.json` (validated)
 - `terminal.js` - Terminal sessions (any number of `adb shell` / SSH-over-forward shells, one shared SSH forward); emits `data`/`close`, index.js relays them
 - `downloads.js` - Every `will-download` goes to the system Downloads folder; tracked list with pause/resume/cancel/open/show; `changed` events
-- Page zoom lives in index.js (`zoomStep`): applied on guest webContents via IPC and by `before-input-event` for Ctrl+= / Ctrl+- / Ctrl+0 inside pages
+- Page zoom (`zoomStep`) and DevTools (F12 / Ctrl+Shift+I, detached window) live in index.js: applied on the guest webContents via IPC, and by `before-input-event` for keys pressed inside pages
 - `tray.js` - System tray integration
 
 **Renderer** (`src/renderer/`)
@@ -59,7 +59,7 @@ Browser -> adb forward (local 7890) -> Phone Proxy (remote 7890) -> Internet
 
 ## IPC Channels
 
-`adb:getDevices`, `adb:download`, `adb:retry`, `connection:connect`, `connection:disconnect`, `connection:getStatus`, `connection:probe`, `config:get`, `config:set`, `app:getVersion`, `terminal:create/write/resize/close` (by session id), `downloads:list/pause/resume/cancel/open/show/remove`, `zoom:apply`, `history:delete`, `history:*`, `bookmarks:*`, `log:getPath`, `log:openFolder`, `log:clear`, `credentials:save/load/clear`
+`adb:getDevices`, `adb:download`, `adb:retry`, `connection:connect`, `connection:disconnect`, `connection:getStatus`, `connection:probe`, `config:get`, `config:set`, `app:getVersion`, `terminal:create/write/resize/close` (by session id), `downloads:list/pause/resume/cancel/open/show/remove`, `zoom:apply`, `devtools:toggle`, `history:delete`, `history:*`, `bookmarks:*`, `log:getPath`, `log:openFolder`, `log:clear`, `credentials:save/load/clear`
 
 ## Tech Stack
 

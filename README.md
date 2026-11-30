@@ -59,6 +59,7 @@
 - Bookmarks support
 - Downloads to your Downloads folder with progress, pause/resume, open
 - Per-tab zoom (Ctrl+= / Ctrl+- / Ctrl+0, indicator in the address bar)
+- DevTools per tab (F12 / Ctrl+Shift+I, or right-click → Developer tools)
 
 </td>
 <td width="50%">

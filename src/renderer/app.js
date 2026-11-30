@@ -1655,6 +1655,7 @@ function showContextMenu({ x, y, url, selectionText, webview, type }) {
     <div class="menu-item" data-action="reload">Reload</div>
     <div class="menu-divider"></div>
     <div class="menu-item" data-action="inspect">Inspect element</div>
+    <div class="menu-item" data-action="devtools">Developer tools</div>
   `;
 
   menu.innerHTML = menuHtml;
@@ -1690,6 +1691,11 @@ function showContextMenu({ x, y, url, selectionText, webview, type }) {
       case 'inspect':
         webview.inspectElement(x, y);
         break;
+      case 'devtools': {
+        const id = webContentsIdOf(webview);
+        if (id) window.electronAPI.toggleDevTools(id).catch(() => {});
+        break;
+      }
     }
     menu.remove();
   });
@@ -2300,6 +2306,14 @@ function setupEventListeners() {
         hideFindBar();
       }
       // Context menu closes are handled in showContextMenu
+    }
+    // DevTools for the active tab. Inside a page the main process handles F12 / Ctrl+Shift+I
+    // itself; this covers the host chrome having the focus.
+    else if (e.key === 'F12' || ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'i')) {
+      e.preventDefault();
+      const tab = tabManager.tabs.get(tabManager.activeTabId);
+      const target = tab && webContentsIdOf(tab.webview);
+      if (target) window.electronAPI.toggleDevTools(target).catch(() => {});
     }
     // Zoom, while the host chrome has the focus (inside a page the main process handles it)
     else if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) {

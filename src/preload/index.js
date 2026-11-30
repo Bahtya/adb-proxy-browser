@@ -34,6 +34,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   zoomApply: (webContentsId, action) => ipcRenderer.invoke('zoom:apply', webContentsId, action),
   onZoomChanged: (callback) => ipcRenderer.on('zoom:changed', (event, info) => callback(info)),
 
+  // DevTools of a tab (its webContents id)
+  toggleDevTools: (webContentsId) => ipcRenderer.invoke('devtools:toggle', webContentsId),
+
   // Downloads
   getDownloads: () => ipcRenderer.invoke('downloads:list'),
   pauseDownload: (id) => ipcRenderer.invoke('downloads:pause', id),

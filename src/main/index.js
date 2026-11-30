@@ -380,13 +380,36 @@ function zoomStep(contents, action) {
   return contents.getZoomFactor();
 }
 
-// Ctrl+= / Ctrl+- / Ctrl+0 while a page has the focus: the host renderer never sees
-// those keys (they go to the guest), so they are handled here. preventDefault also
-// keeps the default menu's zoom accelerators from applying a second time.
+// DevTools for a page live on its guest webContents; they open in their own window.
+function toggleDevTools(contents) {
+  if (contents.isDevToolsOpened()) {
+    contents.closeDevTools();
+  } else {
+    contents.openDevTools({ mode: 'detach' });
+  }
+}
+
+function isDevToolsShortcut(input) {
+  if (input.key === 'F12') return true;
+  if (input.key.toLowerCase() !== 'i') return false;
+  return process.platform === 'darwin' ? (input.meta && input.alt) : (input.control && input.shift);
+}
+
+// Keys pressed while a page has the focus: the host renderer never sees them (they
+// go to the guest), so zoom (Ctrl+= / Ctrl+- / Ctrl+0) and DevTools (F12,
+// Ctrl+Shift+I) are handled here. preventDefault also keeps the default menu's
+// own accelerators from firing a second time. There is no F12 in that menu, which
+// is why it did nothing before.
 app.on('web-contents-created', (event, contents) => {
   if (contents.getType() !== 'webview') return;
   contents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || !(input.control || input.meta)) return;
+    if (input.type !== 'keyDown') return;
+    if (isDevToolsShortcut(input)) {
+      event.preventDefault();
+      toggleDevTools(contents);
+      return;
+    }
+    if (!(input.control || input.meta)) return;
     const action = input.key === '=' || input.key === '+' ? 'in'
       : input.key === '-' ? 'out'
       : input.key === '0' ? 'reset' : null;
@@ -579,6 +602,14 @@ function setupIpc() {
     const contents = webContents.fromId(webContentsId);
     if (!contents || contents.isDestroyed()) return null;
     return zoomStep(contents, action);
+  });
+
+  // DevTools for a tab, opened by the host when its own chrome has the focus
+  ipcMain.handle('devtools:toggle', (event, webContentsId) => {
+    const contents = webContents.fromId(webContentsId);
+    if (!contents || contents.isDestroyed()) return false;
+    toggleDevTools(contents);
+    return true;
   });
 
   // Downloads (see downloads.js)
