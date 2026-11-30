@@ -46,9 +46,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openLogFolder: () => ipcRenderer.invoke('log:openFolder'),
   clearLogs: () => ipcRenderer.invoke('log:clear'),
 
-  // Clipboard sync
-  setClipboardSyncEnabled: (enabled) => ipcRenderer.invoke('clipboard:setEnabled', enabled),
-
   // SSH credentials (encrypted via safeStorage in main process)
   saveCredentials: (data) => ipcRenderer.invoke('credentials:save', data),
   loadCredentials: () => ipcRenderer.invoke('credentials:load'),

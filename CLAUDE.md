@@ -7,6 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 npm install          # Install dependencies
 npm start            # Run in development mode
+npm test             # Unit tests (plain node, no Electron)
 npm run build        # Build for current platform
 npm run build:win    # Build Windows installer
 npm run build:mac    # Build macOS installer
@@ -41,17 +42,21 @@ Browser -> adb forward (local 7890) -> Phone Proxy (remote 7890) -> Internet
 - `index.js` - Entry point, ConnectionManager orchestrates ADB + browser proxy
 - `adb/` - Device detection and port forwarding (adb binary + adbkit for tracking/clipboard)
 - `tunnel-probe.js` - Checks the tunnel is alive and the phone's proxy answers
+- `config-store.js` - Settings persisted to `<userData>/config.json` (validated)
 - `tray.js` - System tray integration
 
 **Renderer** (`src/renderer/`)
-- Multi-tab webview browser UI with device/connection status and terminal
+- Multi-tab webview browser UI with a connection status chip and terminal; `adb-status-page.html` (tunnel state, Connect/Disconnect, ADB download) and `new-tab-page.html` run in webviews and talk to the host via `console.log` messages
+
+**Tests** (`test/`)
+- `npm test`: adb forward/restart logic, tunnel probe, settings store (node `assert`, no framework)
 
 **Preload** (`src/preload/`)
 - IPC bridge between renderer and main process
 
 ## IPC Channels
 
-`adb:getDevices`, `adb:download`, `adb:retry`, `connection:connect`, `connection:disconnect`, `connection:getStatus`, `connection:probe`, `config:get`, `config:set`, `terminal:*`, `history:*`, `bookmarks:*`, `log:getPath`, `log:openFolder`, `log:clear`
+`adb:getDevices`, `adb:download`, `adb:retry`, `connection:connect`, `connection:disconnect`, `connection:getStatus`, `connection:probe`, `config:get`, `config:set`, `app:getVersion`, `terminal:*`, `history:*`, `bookmarks:*`, `log:getPath`, `log:openFolder`, `log:clear`, `credentials:save/load/clear`
 
 ## Tech Stack
 

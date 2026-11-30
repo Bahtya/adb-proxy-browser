@@ -44,6 +44,25 @@
       border-radius: 4px;
       margin-left: 8px;
     }
+    .device-type.degraded { background: #fef7e0; color: #b06000; }
+
+    /* ADB itself missing / being downloaded / not starting */
+    .adb-panel { display: none; }
+    .adb-panel.visible { display: block; }
+    .adb-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: #d93025; }
+    .adb-error-buttons { display: flex; gap: 8px; margin-left: auto; }
+    .adb-progress { font-size: 14px; color: #3c4043; }
+    .btn-adb {
+      padding: 6px 12px;
+      font-size: 13px;
+      border: 1px solid #dadce0;
+      border-radius: 6px;
+      background: #fff;
+      color: #1a73e8;
+      cursor: pointer;
+    }
+    .btn-adb:hover { background: #e8f0fe; }
+    .btn-adb + .btn-adb { color: #5f6368; }
 
     .control-panel {
       display: flex;
@@ -211,6 +230,12 @@
       </div>
     </div>
 
+    <!-- Only shown when ADB is missing, downloading, or failed to start -->
+    <div class="device-panel adb-panel" id="adb-panel">
+      <h3>ADB</h3>
+      <div id="adb-state"></div>
+    </div>
+
     <div class="tunnel-panel">
       <h3>Current Tunnel</h3>
       <div class="tunnel-row">
@@ -282,6 +307,8 @@
   <script>
     const btnConnect = document.getElementById('btn-connect');
     const deviceInfo = document.getElementById('device-info');
+    const adbPanel = document.getElementById('adb-panel');
+    const adbState = document.getElementById('adb-state');
     const proxyPort = document.getElementById('proxy-port');
     const remotePort = document.getElementById('remote-port');
     const proxyType = document.getElementById('proxy-type');
@@ -317,18 +344,52 @@
     proxyType.addEventListener('change', saveConfig);
 
     // Called by parent to push state updates
+    function esc(text) {
+      return String(text == null ? '' : text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function renderAdbState(adbError, adbDownload) {
+      if (adbDownload !== null && adbDownload !== undefined) {
+        adbPanel.classList.add('visible');
+        adbState.innerHTML = '<div class="adb-progress">⬇️ Downloading platform tools... ' + esc(adbDownload) + '%</div>';
+        return;
+      }
+      // fatal:false = adbkit is missing but forwarding works; only a hint on the device line
+      if (adbError && adbError.fatal !== false) {
+        adbPanel.classList.add('visible');
+        adbState.innerHTML =
+          '<div class="adb-error"><span>⚠️</span><span>' + esc(adbError.message || 'ADB not found') + '</span>' +
+          '<span class="adb-error-buttons">' +
+          '<button class="btn-adb" id="btn-adb-download">Auto Download</button>' +
+          '<button class="btn-adb" id="btn-adb-help">Manual</button>' +
+          '</span></div>';
+        document.getElementById('btn-adb-download').onclick = () => console.log('__ADB_DOWNLOAD__');
+        document.getElementById('btn-adb-help').onclick = () => console.log('__ADB_HELP__');
+        return;
+      }
+      adbPanel.classList.remove('visible');
+      adbState.innerHTML = '';
+    }
+
     window.updateStatus = function(data) {
       const tunnel = data.tunnel || {};
+      const devices = data.devices || [];
+      const config = data.config || {};
 
-      // Update device info
-      if (data.devices && data.devices.length > 0) {
-        const device = data.devices[0];
+      // Device line: the configured device when attached, else the first one
+      const device = devices.find(d => d.id === config.deviceId) || devices[0];
+      if (device) {
+        const degraded = data.adbError && data.adbError.fatal === false
+          ? '<span class="device-type degraded" title="' + esc(data.adbError.message) + '">⚠ clipboard sync unavailable</span>'
+          : '';
         deviceInfo.innerHTML =
-          '<span class="device-status connected">Device: ' + device.id + '</span>' +
-          '<span class="device-type">' + (device.type || 'USB') + '</span>';
+          '<span class="device-status connected">Device: ' + esc(device.id) + '</span>' +
+          '<span class="device-type">' + esc(device.type || 'USB') + '</span>' + degraded;
       } else {
         deviceInfo.innerHTML = '<span class="device-status">No device detected</span>';
       }
+
+      renderAdbState(data.adbError, data.adbDownload);
 
       // Update connect button
       if (data.connected) {

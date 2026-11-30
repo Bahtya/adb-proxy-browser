@@ -355,7 +355,7 @@ body {
   background-color: var(--bg-primary);
 }
 
-/* Content wrapper - contains welcome screen and browser */
+/* Content wrapper - browser (and, in a split view, the terminal) */
 .content-wrapper {
   flex: 1 1 auto;
   display: flex;
@@ -365,219 +365,7 @@ body {
   overflow: hidden;
 }
 
-/* ========== WELCOME SCREEN (Minimal) ========== */
-.welcome-screen {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  padding: 40px 20px;
-  overflow-y: auto;
-  background-color: var(--bg-primary);
-}
-
-.welcome-container {
-  max-width: 420px;
-  width: 100%;
-  text-align: center;
-}
-
-.welcome-container h1 {
-  font-size: 24px;
-  font-weight: 500;
-  color: var(--text-primary);
-  margin-bottom: 4px;
-}
-
-.subtitle {
-  color: var(--text-secondary);
-  font-size: 14px;
-  margin-bottom: 6px;
-}
-
-.app-version-text {
-  color: var(--text-muted);
-  font-size: 12px;
-  margin-bottom: 26px;
-}
-
-/* Device Panel (Compact) */
-.device-panel {
-  background-color: var(--bg-secondary);
-  border-radius: var(--border-radius);
-  padding: 16px;
-  margin-bottom: 20px;
-  border: 1px solid var(--border-color);
-}
-
-.device-panel h3 {
-  font-size: 11px;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-muted);
-  margin-bottom: 8px;
-}
-
-.device-info {
-  font-size: 14px;
-  color: var(--text-primary);
-}
-
-.device-status {
-  color: var(--text-secondary);
-}
-
-.device-status.connected {
-  color: var(--success);
-}
-
-.tunnel-panel {
-  background-color: var(--bg-secondary);
-  border-radius: var(--border-radius);
-  padding: 16px;
-  margin-bottom: 20px;
-  border: 1px solid var(--border-color);
-  text-align: left;
-}
-
-.tunnel-panel h3 {
-  font-size: 11px;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-muted);
-  margin-bottom: 10px;
-}
-
-.tunnel-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 0;
-}
-
-.tunnel-row + .tunnel-row {
-  border-top: 1px solid var(--border-color);
-}
-
-.tunnel-row-stack {
-  flex-direction: column;
-  align-items: flex-start;
-}
-
-.tunnel-label {
-  font-size: 12px;
-  color: var(--text-secondary);
-  min-width: 84px;
-}
-
-.tunnel-value {
-  font-size: 12px;
-  color: var(--text-primary);
-  text-align: right;
-  word-break: break-word;
-}
-
-.tunnel-row-stack .tunnel-value,
-.tunnel-row-stack .tunnel-note {
-  text-align: left;
-}
-
-.tunnel-note {
-  font-size: 12px;
-  color: var(--text-secondary);
-  line-height: 1.45;
-}
-
-.status-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 22px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.status-badge-connected {
-  background: rgba(52, 168, 83, 0.15);
-  color: var(--success);
-}
-
-.status-badge-connecting {
-  background: rgba(251, 188, 5, 0.2);
-  color: #8a5a00;
-}
-
-.status-badge-disconnected {
-  background: rgba(95, 99, 104, 0.12);
-  color: var(--text-secondary);
-}
-
-.status-badge-error {
-  background: rgba(234, 67, 53, 0.15);
-  color: var(--error);
-}
-
-/* Connect Button (Material-style) */
-.control-panel {
-  margin-bottom: 20px;
-}
-
-.btn-connect {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  padding: 12px 24px;
-  font-size: 14px;
-  font-weight: 500;
-  color: white;
-  background-color: var(--accent-primary);
-  border: none;
-  border-radius: var(--border-radius);
-  cursor: pointer;
-  transition: var(--transition);
-}
-
-.btn-connect:hover {
-  background-color: var(--accent-hover);
-  box-shadow: var(--shadow-md);
-}
-
-.btn-connect:active {
-  transform: scale(0.98);
-}
-
-.btn-connect.connected {
-  background-color: var(--success);
-}
-
-.btn-connect.connected:hover {
-  background-color: #2d8f47;
-}
-
-.btn-connect:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-  transform: none;
-  box-shadow: none;
-}
-
-/* Quick Settings (Inline, Compact) */
-.quick-settings {
-  background-color: var(--bg-secondary);
-  border-radius: var(--border-radius);
-  padding: 16px;
-  margin-bottom: 20px;
-  border: 1px solid var(--border-color);
-}
-
+/* ========== SETTINGS DIALOG ROWS ========== */
 .setting-row {
   display: flex;
   align-items: center;
@@ -610,40 +398,6 @@ body {
 .setting-row input:focus,
 .setting-row select:focus {
   border-color: var(--accent-primary);
-}
-
-/* Instructions (Minimal) */
-.instructions {
-  text-align: left;
-  padding: 16px;
-  background-color: var(--bg-secondary);
-  border-radius: var(--border-radius);
-  border: 1px solid var(--border-color);
-}
-
-.instructions h4 {
-  font-size: 12px;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-muted);
-  margin-bottom: 12px;
-}
-
-.instructions ol {
-  padding-left: 18px;
-  margin: 0;
-}
-
-.instructions li {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin-bottom: 6px;
-  line-height: 1.5;
-}
-
-.instructions li:last-child {
-  margin-bottom: 0;
 }
 
 /* ========== BROWSER CONTAINER ========== */
@@ -1059,80 +813,6 @@ body {
   margin: 4px 0;
 }
 
-/* ========== ADB ERROR STYLES ========== */
-.adb-error {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--error);
-  font-size: 13px;
-}
-
-.error-icon {
-  font-size: 16px;
-}
-
-.error-text {
-  font-weight: 500;
-}
-
-.error-help {
-  background: none;
-  border: 1px solid var(--error);
-  color: var(--error);
-  padding: 4px 10px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 12px;
-  transition: var(--transition);
-}
-
-.error-help:hover {
-  background: var(--error);
-  color: white;
-}
-
-.btn-download {
-  background-color: var(--accent-primary);
-  border: none;
-  color: white;
-  padding: 4px 10px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
-  transition: var(--transition);
-}
-
-.btn-download:hover {
-  background-color: var(--accent-hover);
-}
-
-.adb-downloading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--warning);
-  font-size: 13px;
-}
-
-.download-icon {
-  animation: bounce 1s infinite;
-}
-
-@keyframes bounce {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-2px); }
-}
-
-.adb-success {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--success);
-  font-size: 13px;
-}
-
 /* ADB Help Modal */
 .adb-help-modal {
   max-width: 500px;
@@ -1236,18 +916,6 @@ body {
     margin: 0 4px;
   }
 
-  .welcome-container {
-    padding: 0 16px;
-  }
-
-  .welcome-container h1 {
-    font-size: 20px;
-  }
-
-  .quick-settings {
-    padding: 12px;
-  }
-
   .setting-row {
     flex-direction: column;
     align-items: flex-start;
@@ -1257,15 +925,6 @@ body {
   .setting-row input,
   .setting-row select {
     width: 100%;
-  }
-
-  .tunnel-row {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .tunnel-value {
-    text-align: left;
   }
 }
 

@@ -161,6 +161,13 @@ jobs:
           test -f node_modules/electron/package.json
           test -f node_modules/electron-builder/package.json
 
+      # Plain node (no Electron): adb forward/restart logic, tunnel probe, settings store.
+      # Not on Windows: the extraction round trip needs the zip CLI to build its fixture.
+      - name: Unit tests
+        if: runner.os != 'Windows'
+        shell: bash
+        run: npm test
+
       - name: Prepare bundled platform-tools
         run: npm run prepare:platform-tools
 

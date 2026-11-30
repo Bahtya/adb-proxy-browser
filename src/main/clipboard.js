@@ -36,7 +36,6 @@ class ClipboardManager {
         return '';
       }
 
-      console.log(`[Clipboard] shell: ${command}`);
       // Bound the transport too, not just the read: a hung shell would keep
       // _polling true forever and silently stop the sync.
       const stream = await Promise.race([
@@ -76,16 +75,10 @@ class ClipboardManager {
    * Falls back to `service call clipboard 2` for older devices.
    */
   async getPhoneClipboard() {
-    if (!this.adbManager || !this.adbManager.client) {
-      console.log('[Clipboard] getPhone: adbManager not ready');
-      return '';
-    }
+    if (!this.adbManager || !this.adbManager.client) return '';
 
-    const device = this.adbManager.getFirstDevice();
-    if (!device) {
-      console.log('[Clipboard] getPhone: no device');
-      return '';
-    }
+    const device = this.adbManager.getDevice();
+    if (!device) return '';
 
     // Try Android 12+ method first
     let out = await this._shellCmd(device.id, 'cmd clipboard get-text');
@@ -93,8 +86,7 @@ class ClipboardManager {
 
     // cmd clipboard get-text prints the text directly, or nothing/error
     if (out && !out.startsWith('Error') && !out.startsWith('Exception') && !out.includes('not found')) {
-      console.log(`[Clipboard] getPhone OK: "${out.substring(0, 50)}${out.length > 50 ? '...' : ''}"`);
-      return out;
+        return out;
     }
 
     // Fallback: parse service call clipboard 2 output
@@ -106,11 +98,9 @@ class ClipboardManager {
       if (/^([^.]\.)+(.[^.])?$/.test(content)) {
         content = content.replace(/\./g, '');
       }
-      console.log(`[Clipboard] getPhone fallback OK: "${content.substring(0, 50)}"`);
       return content.trim();
     }
 
-    console.log('[Clipboard] getPhone: no text found');
     return '';
   }
 
@@ -122,7 +112,7 @@ class ClipboardManager {
   async setPhoneClipboard(text) {
     if (!this.adbManager || !this.adbManager.client) return false;
 
-    const device = this.adbManager.getFirstDevice();
+    const device = this.adbManager.getDevice();
     if (!device) return false;
 
     // Escape single quotes for shell

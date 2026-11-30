@@ -13,6 +13,8 @@ class AdbManager {
     this.portForwarder = null;
     this.initialized = false;
     this.serverError = null;
+    // Serial configured in Settings; kept current by ConnectionManager.
+    this.preferredDeviceId = '';
 
     this.deviceManager.on('server:error', (err) => {
       this.serverError = err;
@@ -91,6 +93,16 @@ class AdbManager {
   }
 
   /**
+   * The configured device while it is attached, else the first one. For terminal and
+   * clipboard sync, which have no reason to refuse a fallback (unlike the tunnel,
+   * see ConnectionManager._pickDevice).
+   */
+  getDevice() {
+    return (this.preferredDeviceId && this.deviceManager.getDeviceById(this.preferredDeviceId))
+      || this.getFirstDevice();
+  }
+
+  /**
    * Create port forward
    */
   async forward(localPort, remotePort, deviceId = null) {
@@ -117,7 +129,7 @@ class AdbManager {
 
     // Use the serial we were given even if the device is gone: the forward may
     // still be listed, and tracking has to be cleared either way.
-    const device = deviceId ? null : this.deviceManager.getFirstDevice();
+    const device = deviceId ? null : this.getDevice();
     const serial = deviceId || (device && device.id);
     if (!serial) return false;
 

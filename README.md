@@ -48,10 +48,10 @@
 <tr>
 <td width="50%">
 
-### 🔌 One-Click Connection
-- Automatic Android device detection
+### 🔌 Automatic Connection
+- Connects as soon as an Android device is detected, reconnects on drop
 - No external ADB binary required
-- Built-in platform tools download
+- Built-in platform tools download (ADB status page)
 
 ### 🌍 Built-in Browser
 - Chrome-like tabbed interface
@@ -64,7 +64,7 @@
 ### 🔒 Proxy Support
 - HTTP & SOCKS5 protocols
 - Works with Clash, V2Ray, Shadowsocks
-- System-wide proxy configuration
+- Local port (`127.0.0.1:7890`) usable by any other app; env-var commands in Settings
 
 ### 💻 Terminal Access
 - Built-in SSH to Termux
@@ -101,7 +101,8 @@ Download the latest release for your platform:
 1. Connect phone via USB
 2. Start proxy app on phone (enable "Allow LAN")
 3. Launch ADB Proxy Browser
-4. Click "Connect"
+4. The app connects automatically; the status chip opens the ADB status page
+   (Connect / Disconnect, tunnel state, settings)
 5. Browse the internet through your phone's proxy!
 ```
 

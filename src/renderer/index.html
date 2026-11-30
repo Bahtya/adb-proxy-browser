@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; connect-src 'self' https: http:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; connect-src 'self'">
   <title>ADB Proxy Browser</title>
   <link rel="stylesheet" href="lib/xterm.css">
   <link rel="stylesheet" href="styles.css">
@@ -48,7 +48,7 @@
         <!-- Connection Status (Compact) -->
         <div class="connection-status" id="connection-status" title="Click to manage connection">
           <span class="status-indicator disconnected"></span>
-          <span class="status-text">Offline</span>
+          <span class="status-text">No device</span>
         </div>
 
         <!-- Terminal Button -->
@@ -102,92 +102,6 @@
     <main class="main-content">
       <!-- Content Wrapper (for split view with terminal) -->
       <div id="content-wrapper" class="content-wrapper">
-        <!-- Welcome Screen / Control Panel -->
-        <div id="welcome-screen" class="welcome-screen">
-          <div class="welcome-container">
-            <h1>ADB Proxy Browser</h1>
-            <p class="subtitle">Browse through your phone's proxy connection</p>
-            <p id="app-version-text" class="app-version-text">Version --</p>
-
-            <!-- Device Status -->
-            <div class="device-panel">
-              <h3>Device</h3>
-              <div id="device-info" class="device-info">
-                <span class="device-status">No device detected</span>
-              </div>
-            </div>
-
-            <div class="tunnel-panel">
-              <h3>Current Tunnel</h3>
-              <div class="tunnel-row">
-                <span class="tunnel-label">Proxy Tunnel</span>
-                <span id="tunnel-proxy-status" class="status-badge status-badge-disconnected">Offline</span>
-              </div>
-              <div class="tunnel-row tunnel-row-stack">
-                <span class="tunnel-label">Proxy Route</span>
-                <code id="tunnel-proxy-route" class="tunnel-value">127.0.0.1:7890 -> phone:7890 (HTTP)</code>
-              </div>
-              <div class="tunnel-row">
-                <span class="tunnel-label">Last Probe</span>
-                <span id="tunnel-probe-status" class="tunnel-value">Waiting for first probe</span>
-              </div>
-              <div class="tunnel-row">
-                <span class="tunnel-label">SSH Terminal</span>
-                <span id="tunnel-ssh-status" class="status-badge status-badge-disconnected">Disconnected</span>
-              </div>
-              <div class="tunnel-row tunnel-row-stack">
-                <span class="tunnel-label">SSH Route</span>
-                <code id="tunnel-ssh-route" class="tunnel-value">127.0.0.1:8022 -> phone:8022</code>
-              </div>
-              <div class="tunnel-row tunnel-row-stack">
-                <span class="tunnel-label">Note</span>
-                <span id="tunnel-note" class="tunnel-note">Connect a device to establish the proxy tunnel.</span>
-              </div>
-            </div>
-
-            <!-- Connection Button -->
-            <div class="control-panel">
-              <button id="btn-connect" class="btn-connect">
-                <svg viewBox="0 0 24 24" width="20" height="20">
-                  <path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
-                </svg>
-                <span>Connect</span>
-              </button>
-            </div>
-
-            <!-- Quick Settings -->
-            <div class="quick-settings">
-              <div class="setting-row">
-                <label>Local Port</label>
-                <input type="number" id="proxy-port" value="7890" min="1" max="65535">
-              </div>
-              <div class="setting-row">
-                <label>Phone Port</label>
-                <input type="number" id="remote-port" value="7890" min="1" max="65535">
-              </div>
-              <div class="setting-row">
-                <label>Proxy Type</label>
-                <select id="proxy-type">
-                  <option value="http" selected>HTTP</option>
-                  <option value="socks5">SOCKS5</option>
-                </select>
-              </div>
-            </div>
-
-            <!-- Instructions -->
-            <div class="instructions">
-              <h4>Quick Start</h4>
-              <ol>
-                <li>Connect Android phone via USB</li>
-                <li>Enable USB debugging</li>
-                <li>Run Clash or proxy app on phone</li>
-                <li>Enable "Allow LAN" in proxy app</li>
-                <li>Click Connect button</li>
-              </ol>
-            </div>
-          </div>
-        </div>
-
         <!-- Browser Wrapper for flex layout -->
         <div id="browser-wrapper" class="browser-wrapper" style="display: none;">
           <!-- Browser Container (webview tabs) -->
@@ -361,25 +275,5 @@
   </div>
 
   <script src="app.js"></script>
-  <!-- Lazy load xterm only when terminal is opened -->
-  <script>
-    window.loadXterm = function() {
-      return new Promise((resolve) => {
-        if (window.Terminal) {
-          resolve();
-          return;
-        }
-        const script = document.createElement('script');
-        script.src = 'lib/xterm.js';
-        script.onload = () => {
-          const addon = document.createElement('script');
-          addon.src = 'lib/addon-fit.js';
-          addon.onload = resolve;
-          document.body.appendChild(addon);
-        };
-        document.body.appendChild(script);
-      });
-    };
-  </script>
 </body>
 </html>

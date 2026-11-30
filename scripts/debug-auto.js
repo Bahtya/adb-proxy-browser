@@ -125,7 +125,6 @@ async function injectDebugCSS() {
         .browser-wrapper { border: 3px solid red !important; }
         .browser-container { border: 3px solid blue !important; }
         webview, .browser-view { border: 3px solid green !important; min-height: 200px !important; }
-        .welcome-screen { border: 3px solid purple !important; }
       \`;
       document.head.appendChild(style);
     })()
@@ -229,7 +228,7 @@ async function runDebug() {
   // Test 1: Welcome screen
   console.log('\n[Test 1] Welcome Screen');
   await injectDebugCSS();
-  await captureScreenshot('1-welcome-debug');
+  await captureScreenshot('1-initial-debug');
   let info = await getLayoutInfo();
   console.log('Layout:', JSON.stringify(info, null, 2));
 
@@ -237,7 +236,6 @@ async function runDebug() {
   console.log('\n[Test 2] Show Browser View');
   await mainWindow.webContents.executeJavaScript(`
     (function() {
-      document.getElementById('welcome-screen').style.display = 'none';
       document.getElementById('browser-wrapper').style.display = 'block';
       document.getElementById('tab-bar').style.display = 'flex';
 

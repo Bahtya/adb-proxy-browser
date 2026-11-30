@@ -2,19 +2,19 @@
 // measure the true cost of native module loading (adbkit -> usb/libusb).
 const _procStartMs = Date.now();
 
-const { app, BrowserWindow, ipcMain, dialog, safeStorage } = require('electron');
-const net = require('net');
+const { app, BrowserWindow, ipcMain, shell, safeStorage } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 // adbkit (and its usb/libusb native addon, slow to load on Windows) is required
-// lazily inside DeviceManager.init(), not here.
+// lazily inside DeviceManager.init(); ssh2 likewise inside connectSsh(). Requiring
+// either here would put their native deps on the startup path before the window shows.
 const { getAdbManager } = require('./adb');
 const { probeTunnel } = require('./tunnel-probe');
 const TrayManager = require('./tray');
-const { Client: SSH2Client } = require('ssh2');
 const { logFile, getLogPath, openLogFolder, clearLogs } = require('./logger');
 const ClipboardManager = require('./clipboard');
+const { createConfigStore, sanitize } = require('./config-store');
 
 // Chromium's own file logging: every console.log/error from the main process lands
 // in <userData>/logs/app.log (truncated per launch). Must be set before app ready.
@@ -69,17 +69,12 @@ class ConnectionManager {
     // talking to adb instead of interleaving with it.
     this._pending = null;
 
-    // Configuration
+    // Configuration (persisted via configStore, see config-store.js)
     // localPort: Local port for browser to connect (same as phone's proxy port)
     // remotePort: Port on phone where Clash is listening
     // deviceId: serial to use; empty = first online device
-    this.config = {
-      localPort: 7890,
-      remotePort: 7890,
-      proxyType: 'http',
-      clipboardSync: false,
-      deviceId: ''
-    };
+    this.config = configStore.load();
+    this.adbManager.preferredDeviceId = this.config.deviceId;
   }
 
   // A configured serial is used only while it is attached (even if offline, so its
@@ -121,8 +116,9 @@ class ConnectionManager {
       await this.disconnect(true);
     }
 
-    // Merge config
-    this.config = { ...this.config, ...config };
+    // Merge config (not persisted: connecting is not a settings change)
+    this.config = sanitize({ ...this.config, ...config });
+    this.adbManager.preferredDeviceId = this.config.deviceId;
 
     // Check for device
     const device = this._pickDevice();
@@ -231,14 +227,15 @@ class ConnectionManager {
   }
 
   /**
-   * Update config
+   * Update config (merged, validated, persisted)
    */
   setConfig(config) {
-    this.config = { ...this.config, ...config };
-    // Sync clipboard manager state when clipboardSync config changes
-    if ('clipboardSync' in config && clipboardManager) {
-      clipboardManager.setEnabled(!!config.clipboardSync);
+    this.config = sanitize({ ...this.config, ...config });
+    this.adbManager.preferredDeviceId = this.config.deviceId;
+    if (clipboardManager) {
+      clipboardManager.setEnabled(this.config.clipboardSync);
     }
+    configStore.save(this.config);
   }
 
   /**
@@ -247,6 +244,16 @@ class ConnectionManager {
   getConfig() {
     return { ...this.config };
   }
+}
+
+// The usual ssh2 failures, in user terms
+function sshErrorMessage(err) {
+  const message = err.message || '';
+  if (message.includes('ECONNREFUSED')) return 'Connection refused. Make sure sshd is running in Termux (run: sshd)';
+  if (message.includes('ETIMEDOUT') || message.includes('Timed out')) return 'Connection timed out. Check that sshd is running in Termux (port 8022)';
+  if (message.includes('Authentication')) return 'Authentication failed. Check username and password';
+  if (message.includes('Host key')) return 'Host key verification failed';
+  return message;
 }
 
 // Terminal Manager - SSH or ADB shell connection to phone
@@ -332,181 +339,83 @@ class TerminalManager {
   }
 
   _requireDevice() {
-    console.log('[Terminal] Checking for connected device...');
-    const device = this.adbManager.getFirstDevice();
+    const device = this.adbManager.getDevice();
     if (!device) {
-      console.error('[Terminal] No device connected');
       throw new Error('No device connected. Please connect your phone and try again.');
     }
-
-    console.log('[Terminal] Device found:', device.id);
     return device;
   }
 
   /**
-   * Connect to Termux via SSH
+   * Connect to Termux via SSH (through an adb forward)
    */
   async connectSsh(options = {}) {
     const { username, password, localPort = 8022 } = options;
+    const remotePort = options.remotePort || 8022; // Termux sshd default
+    const device = this._requireDevice();
+    const { Client: SSH2Client } = require('ssh2');
 
     this.sshLocalPort = localPort;
-
-    const device = this._requireDevice();
-
-    // Create ADB forward for SSH
-    // Termux sshd defaults to port 8022
-    const sshRemotePort = options.remotePort || 8022;
-    console.log(`[Terminal] Creating ADB forward: tcp:${localPort} -> tcp:${sshRemotePort}`);
     try {
-      await this.adbManager.forward(localPort, sshRemotePort, device.id);
-      console.log('[Terminal] ADB forward created successfully');
+      await this.adbManager.forward(localPort, remotePort, device.id);
     } catch (err) {
-      console.error('[Terminal] Failed to create ADB forward:', err.message);
       throw new Error(`Failed to create ADB port forward: ${err.message}`);
     }
 
-    // Test TCP connection before SSH handshake
-    console.log('[Terminal] Testing TCP connection to 127.0.0.1:' + localPort);
-    const tcpTestResult = await new Promise((resolve) => {
-      const testSocket = new net.Socket();
-      const timeout = setTimeout(() => {
-        testSocket.destroy();
-        resolve({ success: false, error: 'timeout' });
-      }, 3000);
-
-      testSocket.on('connect', () => {
-        clearTimeout(timeout);
-        testSocket.destroy();
-        resolve({ success: true });
-      });
-
-      testSocket.on('error', (err) => {
-        clearTimeout(timeout);
-        resolve({ success: false, error: err.code || err.message });
-      });
-
-      testSocket.connect(localPort, '127.0.0.1');
-    });
-
-    if (!tcpTestResult.success) {
-      console.error('[Terminal] TCP test failed:', tcpTestResult.error);
-      // Clean up the forward since it's not working
-      try {
-        await this.adbManager.removeForward(localPort);
-      } catch (e) {
-        // Ignore cleanup errors
-      }
-      throw new Error(`Cannot reach SSH port ${localPort}. Make sure sshd is running in Termux (run: sshd). Error: ${tcpTestResult.error}`);
-    }
-    console.log('[Terminal] TCP connection test passed - port is reachable');
-
-    // Connect via SSH
-    console.log('[Terminal] Starting SSH connection to 127.0.0.1:' + localPort);
+    // ssh2 reports a closed phone port itself (adb accepts locally, then resets), so
+    // no separate TCP pre-test is needed; readyTimeout bounds a silent one.
     return new Promise((resolve, reject) => {
       const conn = new SSH2Client();
-      let resolved = false;
+      let settled = false;
+      const fail = (err) => {
+        if (settled) return;
+        settled = true;
+        conn.end();
+        // A forward without a session is just a leaked port on the adb server.
+        this.adbManager.removeForward(localPort, device.id).catch(() => {});
+        reject(err);
+      };
 
       conn.on('ready', () => {
-        console.log('[Terminal] SSH connection ready - authentication successful');
-
-        // Request PTY and shell
-        console.log('[Terminal] Requesting PTY shell...');
-        conn.shell({
-          term: 'xterm-256color',
-          cols: 80,
-          rows: 24
-        }, (err, stream) => {
+        conn.shell({ term: 'xterm-256color', cols: 80, rows: 24 }, (err, stream) => {
           if (err) {
-            console.error('[Terminal] Failed to create shell:', err.message);
-            conn.end();
-            if (!resolved) {
-              resolved = true;
-              reject(new Error(`Failed to create shell: ${err.message}`));
-            }
+            fail(new Error(`Failed to create shell: ${err.message}`));
             return;
           }
-
           this.sshStream = stream;
           this.connected = true;
           this.mode = 'ssh';
-          console.log('[Terminal] Shell created successfully - terminal ready');
-          const bufferedSender = this._createBufferedSender('ssh');
-
-          // Handle stream events with buffering
-          stream.on('data', (data) => {
-            bufferedSender.push(data);
-          });
-
+          const sender = this._createBufferedSender('ssh');
+          stream.on('data', (data) => sender.push(data));
+          stream.stderr.on('data', (data) => console.log('[Terminal] STDERR:', data.toString()));
           stream.on('close', () => {
-            console.log('[Terminal] Stream closed');
-            bufferedSender.close('SSH stream closed');
+            console.log('[Terminal] SSH stream closed');
+            sender.close('SSH stream closed');
+            conn.end();
           });
-
-          stream.stderr.on('data', (data) => {
-            console.log('[Terminal] STDERR:', data.toString());
-          });
-
-          if (!resolved) {
-            resolved = true;
-            resolve({ success: true });
-          }
+          settled = true;
+          console.log('[Terminal] SSH shell ready');
+          resolve({ success: true });
         });
       });
 
+      conn.on('keyboard-interactive', (name, instructions, lang, prompts, finish) => {
+        finish(prompts.map(() => password));
+      });
+
       conn.on('error', (err) => {
-        console.error('[Terminal] SSH connection error:', err.message);
-        console.error('[Terminal] Error level:', err.level);
-        console.error('[Terminal] Error code:', err.code);
         this.connected = false;
-
-        // Provide more helpful error messages
-        let errorMsg = err.message;
-        if (err.message.includes('ECONNREFUSED')) {
-          errorMsg = 'Connection refused. Make sure sshd is running in Termux (run: sshd)';
-        } else if (err.message.includes('ETIMEDOUT') || err.message.includes('Timed out')) {
-          errorMsg = 'Connection timed out. Check if sshd is running on port 22';
-        } else if (err.message.includes('Authentication')) {
-          errorMsg = 'Authentication failed. Check username and password';
-        } else if (err.message.includes('Host key')) {
-          errorMsg = 'Host key verification failed';
-        }
-
-        if (!resolved) {
-          resolved = true;
-          reject(new Error(errorMsg));
-        }
+        fail(new Error(sshErrorMessage(err)));
       });
 
       conn.on('close', () => {
-        console.log('[Terminal] SSH connection closed');
         this.connected = false;
         this.sshStream = null;
         this.sshConnection = null;
       });
 
-      // Store connection
-      this.sshConnection = conn;
-
-      // Connect with password and keyboard-interactive support
-      console.log('[Terminal] Initiating SSH connection...');
-      console.log('[Terminal] Username:', username);
-      console.log('[Terminal] Auth method: password/keyboard-interactive');
-
-      // Handle keyboard-interactive auth
-      conn.on('keyboard-interactive', (name, instructions, instructionsLang, prompts, finish) => {
-        console.log('[Terminal] Keyboard-interactive auth:', name || '(no name)');
-        // Answer all prompts with the password
-        finish(prompts.map(() => password));
-      });
-
-      conn.connect({
-        host: '127.0.0.1',
-        port: localPort,
-        username: username,
-        password: password,
-        tryKeyboard: true,
-        readyTimeout: 15000
-      });
+      this.sshConnection = conn; // so disconnect() can end a handshake that is still pending
+      conn.connect({ host: '127.0.0.1', port: localPort, username, password, tryKeyboard: true, readyTimeout: 15000 });
     });
   }
 
@@ -691,6 +600,8 @@ const bookmarksFile = path.join(app.getPath('userData'), 'bookmarks.json');
 
 // SSH credentials management
 const credentialsFile = path.join(app.getPath('userData'), 'ssh-credentials.json');
+// Settings (ports, device, proxy type, clipboard sync)
+const configStore = createConfigStore(path.join(app.getPath('userData'), 'config.json'));
 const DEFAULT_BOOKMARKS = [
   { title: 'Google', url: 'https://www.google.com' },
   { title: 'GitHub', url: 'https://github.com' },
@@ -824,7 +735,6 @@ async function createWindow() {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     // Push current state immediately (may be empty if ADB not ready)
     const devices = connectionManager ? connectionManager.adbManager.getDevices() : [];
-    console.log('[IPC] did-finish-load push: devices=', devices.length);
     mainWindow.webContents.send('device:changed', devices);
     if (connectionManager) {
       mainWindow.webContents.send('connection:statusChanged', connectionManager.getStatus());
@@ -850,18 +760,22 @@ async function createWindow() {
       mainWindow.hide();
     }
   });
+
+  // target="_blank" in the host document (help modal): hand it to the system browser
+  // instead of letting Electron spawn a bare, preload-less window.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'reject' };
+  });
 }
 
 function setupIpc() {
   // ADB: Get devices
-  ipcMain.handle('adb:getDevices', async () => {
+  ipcMain.handle('adb:getDevices', () => {
     if (!connectionManager || !connectionManager.adbManager) {
-      console.log('[IPC] getDevices called, but ADB not ready yet');
       return [];
     }
-    const devices = connectionManager.adbManager.getDevices();
-    console.log('[IPC] getDevices called, returning:', devices.length, 'device(s)');
-    return devices;
+    return connectionManager.adbManager.getDevices();
   });
 
   // Connection: Connect
@@ -1011,21 +925,10 @@ function setupIpc() {
     }
     try {
       const mode = options && options.mode === 'ssh' ? 'ssh' : 'adb';
-
-      // Prompt for credentials if not provided
+      // The renderer collects credentials first (promptCredentials, safeStorage-backed).
       if (mode === 'ssh' && (!options.username || !options.password)) {
-        await dialog.showMessageBox(mainWindow, {
-          type: 'question',
-          buttons: ['Cancel'],
-          title: 'SSH Credentials Required',
-          message: 'Please provide SSH credentials for Termux',
-          detail: 'Make sure sshd is running on your phone (run "sshd" in Termux).\n\nUse the username you set in Termux and the password you configured.'
-        });
-
-        // For now, return error - credentials should be provided from renderer
         throw new Error('SSH credentials required');
       }
-
       return await terminalManager.connect({ ...options, mode });
     } catch (err) {
       console.error('[IPC] Terminal connect error:', err.message);
@@ -1079,17 +982,6 @@ function setupIpc() {
 
   // Log: Clear logs
   ipcMain.handle('log:clear', () => clearLogs());
-
-  // Clipboard: Set enabled state
-  ipcMain.handle('clipboard:setEnabled', (event, enabled) => {
-    if (connectionManager) {
-      connectionManager.setConfig({ clipboardSync: enabled });
-    }
-    if (clipboardManager) {
-      clipboardManager.setEnabled(enabled);
-    }
-    return true;
-  });
 
   // Credentials: Save (encrypts username + password with safeStorage to base64 JSON)
   ipcMain.handle('credentials:save', async (event, data) => {
@@ -1205,7 +1097,6 @@ app.whenReady().then(async () => {
   perf.mark('ConnectionManager created');
 
   connectionManager.adbManager.onDevicesUpdated((devices) => {
-    console.log('[IPC] devices:updated push: devices=', devices.length);
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('device:changed', devices);
     }
@@ -1215,6 +1106,9 @@ app.whenReady().then(async () => {
   perf.mark('TerminalManager created');
 
   clipboardManager = new ClipboardManager(connectionManager.adbManager);
+  // Sync was enabled in a previous session: start polling again (setConfig does this
+  // on later changes).
+  clipboardManager.setEnabled(connectionManager.getConfig().clipboardSync);
   perf.mark('ClipboardManager created');
 
   // Create window immediately (don't wait for ADB)

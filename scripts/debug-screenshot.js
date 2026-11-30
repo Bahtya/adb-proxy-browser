@@ -36,8 +36,7 @@ async function createWindow() {
   await new Promise(r => setTimeout(r, 1500));
 
   // Capture initial state
-  await captureScreenshot('01-welcome-screen');
-
+  await captureScreenshot('01-initial');
   // Inject debug CSS
   await mainWindow.webContents.executeJavaScript(`
     const style = document.createElement('style');
@@ -47,7 +46,6 @@ async function createWindow() {
       .browser-wrapper { border: 3px solid red !important; background: rgba(255,0,0,0.1) !important; }
       .browser-container { border: 3px solid blue !important; background: rgba(0,0,255,0.1) !important; }
       webview, .browser-view { border: 3px solid green !important; background: rgba(0,255,0,0.2) !important; }
-      .welcome-screen { border: 3px solid purple !important; }
     \`;
     document.head.appendChild(style);
     console.log('Debug CSS injected');
@@ -62,7 +60,6 @@ async function createWindow() {
       const wrapper = document.getElementById('browser-wrapper');
       const container = document.getElementById('browser-container');
       const mainContent = document.querySelector('.main-content');
-      const welcome = document.getElementById('welcome-screen');
 
       return {
         window: { width: window.innerWidth, height: window.innerHeight },
@@ -82,10 +79,6 @@ async function createWindow() {
           display: getComputedStyle(container).display,
           position: getComputedStyle(container).position,
           height: container.offsetHeight
-        } : null,
-        welcome: welcome ? {
-          display: getComputedStyle(welcome).display,
-          height: welcome.offsetHeight
         } : null
       };
     })()
@@ -103,7 +96,6 @@ async function createWindow() {
   // Simulate showing browser view
   await mainWindow.webContents.executeJavaScript(`
     (function() {
-      document.getElementById('welcome-screen').style.display = 'none';
       document.getElementById('browser-wrapper').style.display = 'block';
       document.getElementById('tab-bar').style.display = 'flex';
 

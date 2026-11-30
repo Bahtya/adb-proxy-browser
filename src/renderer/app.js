@@ -8,24 +8,12 @@ const elements = {
   urlInput: document.getElementById('url-input'),
   urlSuggestions: document.getElementById('url-suggestions'),
 
-  // Connection
+  // Connection status chip (opens the ADB status page)
   connectionStatus: document.getElementById('connection-status'),
-  deviceInfo: document.getElementById('device-info'),
-  btnConnect: document.getElementById('btn-connect'),
 
   // Settings
-  proxyPort: document.getElementById('proxy-port'),
-  remotePort: document.getElementById('remote-port'),
-  proxyType: document.getElementById('proxy-type'),
   btnSettings: document.getElementById('btn-settings'),
   appVersionChip: document.getElementById('app-version-chip'),
-  appVersionText: document.getElementById('app-version-text'),
-  tunnelProxyStatus: document.getElementById('tunnel-proxy-status'),
-  tunnelProxyRoute: document.getElementById('tunnel-proxy-route'),
-  tunnelProbeStatus: document.getElementById('tunnel-probe-status'),
-  tunnelSshStatus: document.getElementById('tunnel-ssh-status'),
-  tunnelSshRoute: document.getElementById('tunnel-ssh-route'),
-  tunnelNote: document.getElementById('tunnel-note'),
 
   // Modal
   settingsModal: document.getElementById('settings-modal'),
@@ -34,16 +22,13 @@ const elements = {
   settingsProxyPort: document.getElementById('settings-proxy-port'),
   settingsRemotePort: document.getElementById('settings-remote-port'),
   settingsProxyType: document.getElementById('settings-proxy-type'),
-  settingsSshPort: document.getElementById('settings-ssh-port'),
-  settingsSshRemotePort: document.getElementById('settings-ssh-remote-port'),
 
   // Views
-  welcomeScreen: document.getElementById('welcome-screen'),
   browserContainer: document.getElementById('browser-container'),
   browserWrapper: document.getElementById('browser-wrapper'),
+  tabBar: document.getElementById('tab-bar'),
 
   // Tabs
-  tabBar: document.getElementById('tab-bar'),
   tabList: document.getElementById('tab-list'),
   btnNewTab: document.getElementById('btn-new-tab'),
 
@@ -112,8 +97,6 @@ class TerminalManager {
     this.connecting = false;
     this.connectedMode = null;
     this.mode = this.loadMode();
-    this.credentials = null;
-    this.rememberCredentials = false;
     this.localAdbInput = '';
     this.adbPromptVisible = false;
     this.adbPromptTimer = null;
@@ -329,10 +312,7 @@ class TerminalManager {
   async loadCredentials() {
     try {
       const data = await window.electronAPI.loadCredentials();
-      if (data && (data.username || data.password)) {
-        this.rememberCredentials = true;
-        return data;
-      }
+      if (data && (data.username || data.password)) return data;
     } catch (e) {
       console.warn('[Terminal] Failed to load saved credentials:', e);
     }
@@ -357,8 +337,6 @@ class TerminalManager {
   async clearCredentials() {
     try {
       await window.electronAPI.clearCredentials();
-      this.rememberCredentials = false;
-      console.log('[Terminal] Credentials cleared');
     } catch (e) {
       console.warn('[Terminal] Failed to clear credentials:', e);
     }
@@ -373,10 +351,8 @@ class TerminalManager {
       return;
     }
 
-    // Lazy load xterm.js if not already loaded
-    if (typeof window.loadXterm === 'function') {
-      await window.loadXterm();
-    }
+    // Lazy load xterm.js (half a megabyte) the first time the terminal opens
+    await loadXterm();
 
     // Use global xterm from script tags
     // Terminal might be at window.Terminal or window.Terminal.Terminal
@@ -565,11 +541,11 @@ class TerminalManager {
           <p>Enter your Termux SSH credentials</p>
           <div class="credential-field">
             <label>Username:</label>
-            <input type="text" id="ssh-username" value="${saved?.username || ''}" placeholder="Enter username">
+            <input type="text" id="ssh-username" value="${escapeHtml(saved?.username || '')}" placeholder="Enter username">
           </div>
           <div class="credential-field">
             <label>Password:</label>
-            <input type="password" id="ssh-password" value="${saved?.password || ''}" placeholder="Enter password">
+            <input type="password" id="ssh-password" value="${escapeHtml(saved?.password || '')}" placeholder="Enter password">
           </div>
           <div class="credential-checkbox">
             <label>
@@ -813,12 +789,11 @@ class TerminalManager {
       return false;
     }
 
-    this.credentials = credentials;
     state.terminalLastError = '';
 
     try {
-      const sshLocalPort = parseInt(elements.settingsSshPort?.value || '8022', 10);
-      const sshRemotePort = parseInt(elements.settingsSshRemotePort?.value || '8022', 10);
+      const sshLocalPort = parseInt(state.config.sshPort, 10) || 8022;
+      const sshRemotePort = parseInt(state.config.sshRemotePort, 10) || 8022;
 
       this.terminal.write('\x1b[90mStep 2/3: Forwarding the SSH port through adb...\x1b[0m\r\n');
       this.terminal.write(`\x1b[90mStep 3/3: Connecting to sshd on ${sshLocalPort} -> ${sshRemotePort}...\x1b[0m\r\n`);
@@ -1069,7 +1044,63 @@ function setupTerminalResize() {
   }
 }
 
-// New Tab Page builder
+// Pages of ours that live in webviews and talk to the host over console messages
+const rendererDir = location.href.substring(0, location.href.lastIndexOf('/'));
+const newTabUrl = (page) => `${rendererDir}/${page}`;
+const isInternalPage = (url) => !!url && (url.includes('adb-status-page.html') || url.includes('new-tab-page.html'));
+
+// Show the new-tab page in a webview and feed it bookmarks + recent history once loaded
+function loadNewTabPage(webview) {
+  webview.src = newTabUrl('new-tab-page.html');
+  webview.addEventListener('dom-ready', async function onDomReady() {
+    webview.removeEventListener('dom-ready', onDomReady);
+    try {
+      const [bookmarks, history] = await Promise.all([
+        window.electronAPI.getBookmarks().catch(() => []),
+        window.electronAPI.getHistory().catch(() => [])
+      ]);
+      await webview.executeJavaScript(`
+        window.bookmarks = ${JSON.stringify(bookmarks)};
+        window.history = ${JSON.stringify((history || []).slice(0, 8))};
+        if (typeof renderBookmarks === 'function') renderBookmarks();
+        if (typeof renderHistory === 'function') renderHistory();
+      `);
+    } catch (err) {
+      console.warn('[NewTab] Failed to inject data:', err.message);
+    }
+  });
+}
+
+// Toolbar status chip: one ADB status page tab, reused
+function openStatusPage() {
+  for (const [id, tab] of tabManager.tabs) {
+    const isOpen = tab.url === 'adb-status' || tab.webview.getURL().includes('adb-status-page.html');
+    if (isOpen) {
+      tabManager.switchTab(id);
+      pushAdbStatusToWebview(tab.webview);
+      return;
+    }
+  }
+  tabManager.createTab('adb-status');
+}
+
+// xterm.js (~0.5 MB) and the fit addon, loaded on first terminal use
+function loadXterm() {
+  if (window.Terminal && window.FitAddon) return Promise.resolve();
+  return new Promise((resolve) => {
+    const load = (src, onload) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = onload;
+      script.onerror = () => {
+        console.error('[Terminal] Failed to load', src);
+        resolve();
+      };
+      document.body.appendChild(script);
+    };
+    load('lib/xterm.js', () => load('lib/addon-fit.js', resolve));
+  });
+}
 
 // Tab Manager
 class TabManager {
@@ -1147,36 +1178,12 @@ class TabManager {
       const url = webview.getURL();
       this.updateTabTitle(tabId, title);
       if (this.activeTabId === tabId) {
-        elements.urlInput.value = url;
+        elements.urlInput.value = isInternalPage(url) ? '' : url;
         this.updateNavigationButtons(webview);
       }
       // Save to history
       if (url && url !== 'about:blank') {
         urlHistory.add(url, title);
-      }
-
-      // Log the guest page's actual viewport size to diagnose layout issues
-      try {
-        webview.executeJavaScript(`
-          (window.innerWidth + 'x' + window.innerHeight + ' docW=' + document.documentElement.clientWidth + ' docH=' + document.documentElement.clientHeight)
-        `).then(result => {
-          console.log('[Guest viewport]', result, '| webview element:', webview.offsetWidth + 'x' + webview.offsetHeight);
-        }).catch(() => {});
-      } catch (e) {}
-
-      // Force webview content to fill the container
-      // This fixes the issue where webview guest page doesn't fill the element
-      try {
-        webview.executeJavaScript(`
-          (function() {
-            var style = document.createElement('style');
-            style.textContent = 'html, body { min-height: 100% !important; height: auto !important; margin: 0 !important; padding: 0 !important; } body > * { min-height: auto !important; }';
-            if (document.head) document.head.appendChild(style);
-            else if (document.documentElement) document.documentElement.appendChild(style);
-          })();
-        `).catch(() => {}); // Ignore errors for cross-origin pages
-      } catch (e) {
-        // executeJavaScript may fail for some pages
       }
 
       // Inject script to handle target="_blank" links
@@ -1222,10 +1229,6 @@ class TabManager {
       }
     });
 
-    const isInternalPage = (url) => {
-      return url && (url.includes('adb-status-page.html') || url.includes('new-tab-page.html'));
-    };
-
     webview.addEventListener('did-navigate', (e) => {
       if (this.activeTabId === tabId) {
         elements.urlInput.value = isInternalPage(e.url) ? '' : e.url;
@@ -1256,39 +1259,50 @@ class TabManager {
       this.createTab(e.url);
     });
 
-    // Handle console messages for new-tab requests from injected script
+    // Console messages are the IPC channel for our own pages (new-tab, adb-status).
+    // Any website can console.log too, so everything that drives the host (tunnel,
+    // bookmarks, settings) is reserved for pages under our origin; only "open a new
+    // tab" is accepted from anywhere, which is no more than a popup.
     webview.addEventListener('console-message', (e) => {
       const message = e.message;
-      // New tab request from preload script
       if (message.startsWith('__NEW_TAB__:')) {
         const url = message.substring('__NEW_TAB__:'.length);
-        this.createTab(url);
+        if (/^https?:\/\//i.test(url)) this.createTab(url);
         return;
       }
+      if (!isInternalPage(webview.getURL())) return;
+
       // Navigate in current tab (from new-tab page bookmark/history clicks)
       if (message.startsWith('__NAVIGATE__:')) {
         const url = message.substring('__NAVIGATE__:'.length);
-        if (url) webview.src = url;
+        if (/^https?:\/\//i.test(url)) webview.src = url;
         return;
       }
       // Save bookmarks from new-tab page
       if (message.startsWith('__SAVE_BOOKMARKS__:')) {
-        const json = message.substring('__SAVE_BOOKMARKS__:'.length);
         try {
-          const bookmarks = JSON.parse(json);
-          window.electronAPI.saveBookmarks(bookmarks);
+          window.electronAPI.saveBookmarks(JSON.parse(message.substring('__SAVE_BOOKMARKS__:'.length)));
         } catch (err) {
           console.error('[Bookmarks] Failed to parse:', err);
         }
         return;
       }
-      // ADB status page protocols
+      // ADB status page. toggleConnection() rather than autoConnect(): it also lifts a
+      // previous manual disconnect, without which "Connect" would do nothing.
       if (message === '__ADB_CONNECT__') {
-        autoConnect();
+        toggleConnection();
         return;
       }
       if (message === '__ADB_DISCONNECT__') {
         toggleConnection();
+        return;
+      }
+      if (message === '__ADB_DOWNLOAD__') {
+        downloadAdb();
+        return;
+      }
+      if (message === '__ADB_HELP__') {
+        showAdbHelp();
         return;
       }
       if (message === '__ADB_GET_STATUS__') {
@@ -1296,21 +1310,12 @@ class TabManager {
         return;
       }
       if (message.startsWith('__ADB_SET_CONFIG__:')) {
-        const json = message.substring('__ADB_SET_CONFIG__:'.length);
         try {
-          const cfg = JSON.parse(json);
-          state.config.localPort = cfg.localPort || state.config.localPort;
-          state.config.remotePort = cfg.remotePort || state.config.remotePort;
-          state.config.proxyType = cfg.proxyType || state.config.proxyType;
-          // Sync to main welcome screen inputs
-          elements.proxyPort.value = state.config.localPort;
-          elements.remotePort.value = state.config.remotePort;
-          elements.proxyType.value = state.config.proxyType;
-          window.electronAPI.setConfig(state.config).catch(err => console.error('Failed to save config:', err));
+          state.config = { ...state.config, ...JSON.parse(message.substring('__ADB_SET_CONFIG__:'.length)) };
+          persistConfig();
         } catch (err) {
           console.error('[ADB Config] Failed to parse:', err);
         }
-        return;
       }
     });
 
@@ -1326,21 +1331,6 @@ class TabManager {
         showContextMenu({ x, y, selectionText, webview, type: 'selection' });
       } else {
         showContextMenu({ x, y, webview, type: 'page' });
-      }
-    });
-
-    // Handle messages from preload script (Ctrl+click)
-    webview.addEventListener('ipc-message', (e) => {
-      if (e.channel === 'open-in-new-tab') {
-        const url = e.args[0];
-        this.createTab(url);
-      }
-    });
-
-    // Listen for postMessage from preload script
-    window.addEventListener('message', (e) => {
-      if (e.data && e.data.type === 'open-in-new-tab' && e.source === webview.contentWindow) {
-        this.createTab(e.data.url);
       }
     });
 
@@ -1362,9 +1352,8 @@ class TabManager {
       handleFindResult(e.result);
     });
 
-    // CRITICAL: Show browser view FIRST before any webview operations
-    // This ensures container has proper dimensions when we measure them
-    elements.welcomeScreen.style.display = 'none';
+    // Show the browser view FIRST before any webview operations, so the container has
+    // proper dimensions when we measure them
     elements.browserWrapper.style.display = 'block';
     elements.tabBar.style.display = 'flex';
 
@@ -1379,7 +1368,6 @@ class TabManager {
     const container = elements.browserContainer;
     const containerWidth = container.clientWidth || window.innerWidth;
     const containerHeight = container.clientHeight || (window.innerHeight - 80);
-    console.log(`[createTab] container measured: ${containerWidth}x${containerHeight}, window: ${window.innerWidth}x${window.innerHeight}`);
 
     // Set explicit pixel dimensions BEFORE inserting into DOM.
     // Also override the shadow DOM iframe style: the internal <iframe> uses
@@ -1420,11 +1408,10 @@ class TabManager {
     }
 
     // Load URL directly, or show new-tab page for blank tabs
-    const currentDir = location.href.substring(0, location.href.lastIndexOf('/'));
     if (url && url !== 'about:blank') {
       // Check if it's the ADB status page URL
       if (url === 'adb-status') {
-        webview.src = `${currentDir}/adb-status-page.html`;
+        webview.src = newTabUrl('adb-status-page.html');
         webview.addEventListener('dom-ready', function onDomReady() {
           webview.removeEventListener('dom-ready', onDomReady);
           pushAdbStatusToWebview(webview);
@@ -1433,32 +1420,7 @@ class TabManager {
         webview.src = url;
       }
     } else {
-      // Show the new-tab navigation page
-      webview.src = `${currentDir}/new-tab-page.html`;
-
-      // Inject bookmarks and history data after page loads
-      const injectData = async () => {
-        try {
-          const [bookmarks, history] = await Promise.all([
-            window.electronAPI.getBookmarks().catch(() => []),
-            window.electronAPI.getHistory().catch(() => [])
-          ]);
-          const historyItems = (history || []).slice(0, 8);
-          webview.executeJavaScript(`
-            window.bookmarks = ${JSON.stringify(bookmarks)};
-            window.history = ${JSON.stringify(historyItems)};
-            if (typeof renderBookmarks === 'function') renderBookmarks();
-            if (typeof renderHistory === 'function') renderHistory();
-          `).catch(() => {});
-        } catch (err) {
-          console.error('[createTab] Failed to inject data:', err.message);
-        }
-      };
-
-      webview.addEventListener('dom-ready', function onDomReady() {
-        webview.removeEventListener('dom-ready', onDomReady);
-        injectData();
-      });
+      loadNewTabPage(webview);
     }
 
     return tabId;
@@ -1492,16 +1454,10 @@ class TabManager {
 
   switchTab(tabId) {
     const tab = this.tabs.get(tabId);
-    if (!tab) {
-      console.warn('[switchTab] Tab not found:', tabId);
-      return;
-    }
-
-    console.log('[switchTab] Switching to tab:', tabId, 'current active:', this.activeTabId);
+    if (!tab) return;
 
     // Hide all webviews and reset z-index
-    this.tabs.forEach((t, id) => {
-      console.log('[switchTab] Hiding webview:', id, 'current display:', t.webview.style.display);
+    this.tabs.forEach((t) => {
       t.webview.style.display = 'none';
       t.webview.style.zIndex = '1';
       t.element.classList.remove('active');
@@ -1518,11 +1474,7 @@ class TabManager {
     tab.element.classList.add('active');
     this.activeTabId = tabId;
 
-    console.log('[switchTab] Showing webview:', tabId, 'display:', tab.webview.style.display, 'dimensions:', w + 'x' + h);
-    console.log('[switchTab] Webview URL:', tab.webview.getURL());
-
     // Update URL bar - only if webview has a URL loaded
-    const isInternalPage = (url) => url && (url.includes('adb-status-page.html') || url.includes('new-tab-page.html'));
     const url = tab.webview.getURL();
     if (isInternalPage(url) || isInternalPage(tab.url)) {
       elements.urlInput.value = '';
@@ -1620,7 +1572,7 @@ class TabManager {
         </head>
         <body>
           <h2>Page Load Error</h2>
-          <p>${error.errorDescription || 'Failed to load the page'}</p>
+          <p>${escapeHtml(error.errorDescription || 'Failed to load the page')}</p>
           <button onclick="location.reload()">Retry</button>
         </body>
       </html>
@@ -1855,8 +1807,8 @@ let state = {
   lastProbeAt: null,
   lastConnectError: '',
   devices: [],
-  currentUrl: '',
   adbError: null,
+  adbDownload: null,   // progress % while "Auto Download" is running, else null
   autoConnecting: false,
   probeInFlight: false,
   probePhase: 'idle',
@@ -1920,23 +1872,22 @@ async function init() {
     if (elements.appVersionChip) {
       elements.appVersionChip.textContent = `v${version}`;
     }
-    if (elements.appVersionText) {
-      elements.appVersionText.textContent = `Version ${version}`;
-    }
   } catch (err) {
     console.warn('Failed to load app version:', err);
   }
 
-  // Listen for ADB errors
+  // Listen for ADB errors (rendered on the ADB status page; fatal:false = forwarding
+  // still works, only adbkit is missing)
   window.electronAPI.onAdbError((error) => {
     state.adbError = error;
-    if (!error || error.fatal !== false) {
-      showAdbError(error);
-    } else {
-      // fatal: false = forwarding still works (only adbkit is missing); keep the UI usable
-      updateDeviceUI();
-    }
+    updateDeviceUI();
     updateTunnelStatusUI();
+  });
+
+  // "Auto Download" progress (rendered on the ADB status page)
+  window.electronAPI.onAdbDownloadProgress((data) => {
+    state.adbDownload = typeof data.progress === 'number' ? data.progress : 0;
+    pushAdbStatusToAllStatusTabs();
   });
 
   // Load config
@@ -1950,9 +1901,7 @@ async function init() {
 
   // Get initial device list
   try {
-    const devices = await window.electronAPI.getDevices();
-    console.log('[Init] Got devices:', JSON.stringify(devices));
-    state.devices = devices;
+    state.devices = await window.electronAPI.getDevices();
     updateDeviceUI();
   } catch (err) {
     console.error('Failed to get devices:', err);
@@ -2047,7 +1996,6 @@ function startConnectionProbe() {
           autoConnect();
         }
       }
-      updateStatusBarProbe(result);
       updateTunnelStatusUI();
     } catch (e) {
       setProbeState('error', 'Status probe failed. Will retry automatically.');
@@ -2077,12 +2025,6 @@ function proxyDownMessage() {
     return `Phone port ${port} answered, but not as a ${type} proxy. Check Proxy Type and Phone Port.`;
   }
   return `Phone port ${port} accepted the connection but did not answer as a ${type} proxy.`;
-}
-
-function setStatusBadge(element, label, tone) {
-  if (!element) return;
-  element.textContent = label;
-  element.className = `status-badge status-badge-${tone}`;
 }
 
 function formatClock(ts) {
@@ -2187,51 +2129,10 @@ function buildTunnelSnapshot() {
   };
 }
 
+// The tunnel panel lives on the ADB status page (adb-status-page.html); keep every
+// open copy of it current.
 function updateTunnelStatusUI() {
-  const tunnel = buildTunnelSnapshot();
-
-  setStatusBadge(elements.tunnelProxyStatus, tunnel.proxyStatusLabel, tunnel.proxyStatusTone);
-  if (elements.tunnelProxyRoute) {
-    elements.tunnelProxyRoute.textContent = tunnel.proxyRoute;
-  }
-  if (elements.tunnelProbeStatus) {
-    elements.tunnelProbeStatus.textContent = tunnel.probeLabel;
-  }
-  setStatusBadge(elements.tunnelSshStatus, tunnel.sshStatusLabel, tunnel.sshStatusTone);
-  if (elements.tunnelSshRoute) {
-    elements.tunnelSshRoute.textContent = tunnel.sshRoute;
-  }
-  if (elements.tunnelNote) {
-    elements.tunnelNote.textContent = tunnel.note;
-  }
-
   pushAdbStatusToAllStatusTabs();
-}
-
-// Update the status bar chip with live probe result
-function updateStatusBarProbe(result) {
-  const indicator = elements.connectionStatus.querySelector('.status-indicator');
-  const text = elements.connectionStatus.querySelector('.status-text');
-
-  if (result.connected && result.tunnelAlive && !result.proxyReason) {
-    indicator.className = 'status-indicator connected';
-    text.textContent = 'Online';
-  } else if (result.connected && result.tunnelAlive) {
-    indicator.className = 'status-indicator error';
-    text.textContent = 'Proxy Down';
-  } else if (state.autoConnecting) {
-    indicator.className = 'status-indicator connecting';
-    text.textContent = 'Reconnecting';
-  } else if (state.probeInFlight || state.probePhase === 'probing' || result.connected) {
-    indicator.className = 'status-indicator connecting';
-    text.textContent = 'Checking';
-  } else if (result.devices && result.devices.length > 0) {
-    indicator.className = 'status-indicator connecting';
-    text.textContent = 'Device found';
-  } else {
-    indicator.className = 'status-indicator disconnected';
-    text.textContent = 'No device';
-  }
 }
 
 // Setup event listeners
@@ -2244,30 +2145,7 @@ function setupEventListeners() {
     const webview = tabManager.getActiveWebview();
     if (webview) {
       elements.urlInput.value = '';
-      const currentDir = location.href.substring(0, location.href.lastIndexOf('/'));
-      webview.src = `${currentDir}/new-tab-page.html`;
-      // Inject data after load
-      const injectData = async () => {
-        try {
-          const [bookmarks, history] = await Promise.all([
-            window.electronAPI.getBookmarks().catch(() => []),
-            window.electronAPI.getHistory().catch(() => [])
-          ]);
-          const historyItems = (history || []).slice(0, 8);
-          webview.executeJavaScript(`
-            window.bookmarks = ${JSON.stringify(bookmarks)};
-            window.history = ${JSON.stringify(historyItems)};
-            if (typeof renderBookmarks === 'function') renderBookmarks();
-            if (typeof renderHistory === 'function') renderHistory();
-          `).catch(() => {});
-        } catch (err) {
-          console.error('[Home] Failed to inject data:', err.message);
-        }
-      };
-      webview.addEventListener('dom-ready', function onDomReady() {
-        webview.removeEventListener('dom-ready', onDomReady);
-        injectData();
-      });
+      loadNewTabPage(webview);
     }
   });
   elements.urlInput.addEventListener('keydown', (e) => {
@@ -2313,13 +2191,8 @@ function setupEventListeners() {
     tabManager.createTab();
   });
 
-  // Connection status indicator - open ADB status page
-  elements.connectionStatus.addEventListener('click', () => {
-    tabManager.createTab('adb-status');
-  });
-
-  // Connection
-  elements.btnConnect.addEventListener('click', toggleConnection);
+  // Connection status chip - show the ADB status page (one tab, reused)
+  elements.connectionStatus.addEventListener('click', openStatusPage);
 
   // Settings
   elements.btnSettings.addEventListener('click', openSettings);
@@ -2332,14 +2205,8 @@ function setupEventListeners() {
   elements.btnTerminalModeAdb.addEventListener('click', () => terminalManager.setMode('adb'));
   elements.btnTerminalModeSsh.addEventListener('click', () => terminalManager.setMode('ssh'));
 
-  // Settings change listeners
-  elements.proxyPort.addEventListener('change', updateConfig);
-  elements.remotePort.addEventListener('change', updateConfig);
-  elements.proxyType.addEventListener('change', updateConfig);
-
   // Listen for device changes
   window.electronAPI.onDeviceChanged((devices) => {
-    console.log('[Renderer] device:changed received, count:', devices ? devices.length : 'null');
     state.devices = devices || [];
     updateDeviceUI();
     updateTunnelStatusUI();
@@ -2386,15 +2253,16 @@ function setupEventListeners() {
         tabManager.closeTab(tabManager.activeTabId);
       }
     }
+    // Ctrl+Shift+Tab: Previous tab (must be tested before plain Ctrl+Tab: e.key is
+    // 'Tab' for both)
+    else if (e.ctrlKey && e.shiftKey && e.key === 'Tab') {
+      e.preventDefault();
+      tabManager.switchToPrevTab();
+    }
     // Ctrl+Tab: Next tab
     else if (e.ctrlKey && e.key === 'Tab') {
       e.preventDefault();
       tabManager.switchToNextTab();
-    }
-    // Ctrl+Shift+Tab: Previous tab
-    else if (e.ctrlKey && e.shiftKey && e.key === 'Tab') {
-      e.preventDefault();
-      tabManager.switchToPrevTab();
     }
     // F5: Refresh
     else if (e.key === 'F5') {
@@ -2487,9 +2355,6 @@ async function navigate(url) {
 
   elements.urlInput.value = url;
   hideSuggestions();
-
-  // Show browser view
-  showBrowserView();
 
   // Use TabManager for navigation
   if (tabManager.tabs.size === 0) {
@@ -2597,13 +2462,6 @@ function updateSuggestionSelection() {
   });
 }
 
-// Show browser view
-function showBrowserView() {
-  elements.welcomeScreen.style.display = 'none';
-  elements.browserWrapper.style.display = 'block';
-  elements.tabBar.style.display = 'flex';
-}
-
 // Auto-connect with retry every 2 seconds until success or no device
 async function autoConnect() {
   if (state.autoConnecting || state.connected || state.devices.length === 0 || state.manuallyDisconnected) return;
@@ -2697,6 +2555,8 @@ function pushAdbStatusToWebview(webview) {
       autoConnecting: state.autoConnecting,
       devices: state.devices,
       config: state.config,
+      adbError: state.adbError,
+      adbDownload: state.adbDownload,
       tunnel: buildTunnelSnapshot()
     };
     webview.executeJavaScript(`
@@ -2723,104 +2583,97 @@ function pushAdbStatusToAllStatusTabs() {
   });
 }
 
-// Update connection UI
+// Toolbar status chip, derived from state alone. It used to be written by two
+// functions with different vocabularies ("Offline" vs "Device found") and flipped
+// between them every probe.
 function updateConnectionUI() {
-  const btn = elements.btnConnect;
-  const statusIndicator = elements.connectionStatus.querySelector('.status-indicator');
-  const statusText = elements.connectionStatus.querySelector('.status-text');
+  const indicator = elements.connectionStatus.querySelector('.status-indicator');
+  const text = elements.connectionStatus.querySelector('.status-text');
+  const tunnelUp = state.connected && state.tunnelAlive;
 
-  if (state.connected) {
-    btn.innerHTML = `
-      <svg viewBox="0 0 24 24" width="20" height="20">
-        <path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
-      </svg>
-      <span>Disconnect</span>
-    `;
-    btn.classList.add('connected');
-    btn.disabled = false;
-    statusIndicator.className = 'status-indicator connected';
-    statusText.textContent = 'Online';
+  let tone = 'disconnected';
+  let label = 'No device';
+  if (tunnelUp && !state.proxyReason) {
+    tone = 'connected';
+    label = 'Online';
+  } else if (tunnelUp) {
+    tone = 'error';
+    label = 'Proxy Down';
   } else if (state.autoConnecting) {
-    btn.innerHTML = `<span>${state.reconnectAttempt > 0 ? `Reconnecting #${state.reconnectAttempt}` : 'Connecting...'}</span>`;
-    btn.classList.remove('connected');
-    btn.disabled = true;
-    statusIndicator.className = 'status-indicator connecting';
-    statusText.textContent = 'Reconnecting';
-  } else if (state.probeInFlight || state.probePhase === 'probing') {
-    btn.innerHTML = '<span>Checking tunnel...</span>';
-    btn.classList.remove('connected');
-    btn.disabled = true;
-    statusIndicator.className = 'status-indicator connecting';
-    statusText.textContent = 'Checking';
-  } else {
-    btn.innerHTML = `
-      <svg viewBox="0 0 24 24" width="20" height="20">
-        <path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
-      </svg>
-      <span>Connect</span>
-    `;
-    btn.classList.remove('connected');
-    btn.disabled = false;
-    statusIndicator.className = 'status-indicator disconnected';
-    statusText.textContent = 'Offline';
+    tone = 'connecting';
+    label = 'Reconnecting';
+  } else if (state.connected || state.probeInFlight || state.probePhase === 'probing') {
+    tone = 'connecting';
+    label = 'Checking';
+  } else if (state.devices.length > 0) {
+    tone = 'connecting';
+    label = 'Device found';
   }
+  indicator.className = `status-indicator ${tone}`;
+  text.textContent = label;
+
+  // The chip's tooltip is the only device line in the toolbar now
+  const device = state.devices.find(d => d.id === state.config.deviceId) || state.devices[0];
+  const lines = ['Click to manage connection'];
+  if (device) lines.unshift(`Device: ${device.id} (${device.type || 'usb'})`);
+  if (state.adbError && state.adbError.fatal === false) lines.push(state.adbError.message);
+  if (state.proxyReason) lines.push(proxyDownMessage());
+  elements.connectionStatus.title = lines.join('\n');
+
   pushAdbStatusToAllStatusTabs();
 }
 
-// Update device UI and trigger auto-connect when a device appears
+// Device list (or ADB state) changed: keep the picker current and let auto-connect react
 function updateDeviceUI() {
-  const deviceInfo = elements.deviceInfo;
-  // Keep the settings picker in step with the device list
   renderDeviceOptions(document.getElementById('settings-device'));
 
   if (state.devices.length === 0) {
-    deviceInfo.innerHTML = '<span class="device-status">No device detected</span>';
-    // Device unplugged — reset connected state so auto-connect fires on next plug-in
-    if (state.connected) {
-      state.connected = false;
-      updateConnectionUI();
-    }
-    // Re-plugging a device should auto-connect again
+    // Device unplugged: forget the connection so auto-connect fires on the next
+    // plug-in; a manual disconnect does not carry over to a new device either.
+    state.connected = false;
     state.manuallyDisconnected = false;
-  } else {
-    const device = state.devices.find(d => d.id === state.config.deviceId) || state.devices[0];
-    // adbkit missing: forwarding works, clipboard sync does not (details on hover)
-    const degraded = state.adbError && state.adbError.fatal === false
-      ? `<span class="device-type" title="${escapeHtml(state.adbError.message || '')}">⚠ clipboard sync unavailable</span>`
-      : '';
-    deviceInfo.innerHTML = `
-      <span class="device-status connected">Device: ${escapeHtml(device.id)}</span>
-      <span class="device-type">${escapeHtml(device.type || 'USB')}</span>
-      ${degraded}
-    `;
-    // Auto-connect when device is detected and not yet connected
-    if (!state.connected && !state.autoConnecting && !state.manuallyDisconnected) {
-      autoConnect();
-    }
+  } else if (!state.connected && !state.autoConnecting && !state.manuallyDisconnected) {
+    autoConnect();
   }
-  pushAdbStatusToAllStatusTabs();
+  updateConnectionUI();
 }
 
-// Update config from UI
-async function updateConfig() {
-  state.config.localPort = parseInt(elements.proxyPort.value) || 7890;
-  state.config.remotePort = parseInt(elements.remotePort.value) || 7890;
-  state.config.proxyType = elements.proxyType.value;
-
+// Persist state.config (main validates and writes config.json), then reconnect if the
+// live tunnel no longer matches. Shared by the Settings dialog and the status page.
+async function persistConfig() {
   try {
     await window.electronAPI.setConfig(state.config);
-    updateTunnelStatusUI();
   } catch (err) {
     console.error('Failed to save config:', err);
+    alert('Failed to save settings: ' + err.message);
+    return;
+  }
+  updateSettingsUI();
+  updateTunnelStatusUI();
+
+  const active = state.activeTunnelConfig;
+  if (
+    state.connected &&
+    active &&
+    (active.localPort !== state.config.localPort ||
+      active.remotePort !== state.config.remotePort ||
+      active.proxyType !== state.config.proxyType ||
+      (active.deviceId || '') !== (state.config.deviceId || ''))
+  ) {
+    state.manuallyDisconnected = false;
+    try {
+      await window.electronAPI.disconnect();
+      state.connected = false;
+      state.tunnelAlive = false;
+    } catch (e) {
+      console.error('Reconnect disconnect failed:', e);
+    }
+    autoConnect();
   }
 }
 
 // Update settings UI
 function updateSettingsUI() {
-  elements.proxyPort.value = state.config.localPort;
-  elements.remotePort.value = state.config.remotePort;
-  elements.proxyType.value = state.config.proxyType;
-
   elements.settingsProxyPort.value = state.config.localPort;
   elements.settingsRemotePort.value = state.config.remotePort;
   elements.settingsProxyType.value = state.config.proxyType;
@@ -2925,44 +2778,14 @@ async function saveSettings() {
   if (sshPort) state.config.sshPort = parseInt(sshPort.value) || 8022;
   if (sshRemotePort) state.config.sshRemotePort = parseInt(sshRemotePort.value) || 8022;
 
-  // Clipboard sync
+  // Clipboard sync (started/stopped by setConfig in the main process)
   const clipboardToggle = document.getElementById('settings-clipboard-sync');
   if (clipboardToggle) {
     state.config.clipboardSync = clipboardToggle.checked;
-    await window.electronAPI.setClipboardSyncEnabled(clipboardToggle.checked);
   }
 
-  try {
-    await window.electronAPI.setConfig(state.config);
-    updateSettingsUI();
-    updateTunnelStatusUI();
-
-    // If connected and the active tunnel config changed, reconnect with the new settings
-    const active = state.activeTunnelConfig;
-    if (
-      state.connected &&
-      active &&
-      (active.localPort !== state.config.localPort ||
-        active.remotePort !== state.config.remotePort ||
-        active.proxyType !== state.config.proxyType ||
-        (active.deviceId || '') !== (state.config.deviceId || ''))
-    ) {
-      state.manuallyDisconnected = false;
-      try {
-        await window.electronAPI.disconnect();
-        state.connected = false;
-        state.tunnelAlive = false;
-      } catch (e) {
-        console.error('Reconnect disconnect failed:', e);
-      }
-      autoConnect();
-    }
-
-    closeSettings();
-  } catch (err) {
-    console.error('Failed to save settings:', err);
-    alert('Failed to save settings: ' + err.message);
-  }
+  await persistConfig();
+  closeSettings();
 }
 
 // Setup environment variable copy buttons
@@ -3073,7 +2896,6 @@ window.addEventListener('resize', () => {
       .browser-wrapper { border: 3px solid red !important; background: rgba(255,0,0,0.1) !important; }
       .browser-container { border: 3px solid blue !important; background: rgba(0,0,255,0.1) !important; }
       webview, .browser-view { border: 3px solid green !important; background: rgba(0,255,0,0.2) !important; min-height: 100px !important; }
-      .welcome-screen { border: 3px solid purple !important; }
       .toolbar { border: 2px solid cyan !important; }
       .tab-bar { border: 2px solid magenta !important; }
     `;
@@ -3164,75 +2986,35 @@ window.addEventListener('resize', () => {
   console.log('[Debug] Press Ctrl+Shift+D to toggle debug borders, Ctrl+Shift+L to log layout info');
 })();
 
-// Show ADB error
-function showAdbError(error) {
-  const deviceInfo = elements.deviceInfo;
-  deviceInfo.innerHTML = `
-    <div class="adb-error">
-      <span class="error-icon">⚠️</span>
-      <span class="error-text">${escapeHtml((error && error.message) || 'ADB not found')}</span>
-      <button class="btn-download" onclick="downloadAdb()">Auto Download</button>
-      <button class="error-help" onclick="showAdbHelp()">Manual</button>
-    </div>
-  `;
-
-  // Disable connect button
-  elements.btnConnect.disabled = true;
-  elements.btnConnect.title = 'ADB is required to connect';
-}
-
-// Download ADB automatically
+// "Auto Download" (ADB status page). Progress and outcome are rendered there from
+// state.adbDownload / state.adbError; nothing of this lives in the toolbar document.
 async function downloadAdb() {
-  const deviceInfo = elements.deviceInfo;
-  deviceInfo.innerHTML = `
-    <div class="adb-downloading">
-      <span class="download-icon">⬇️</span>
-      <span class="download-text">Downloading ADB...</span>
-      <span class="download-progress" id="adb-progress">0%</span>
-    </div>
-  `;
-
-  // Listen for progress
-  window.electronAPI.onAdbDownloadProgress((data) => {
-    const progressEl = document.getElementById('adb-progress');
-    if (progressEl) {
-      progressEl.textContent = `${data.progress}%`;
-    }
-  });
-
+  state.adbDownload = 0;
+  state.adbError = null;
+  updateTunnelStatusUI();
   try {
     const result = await window.electronAPI.downloadAdb();
-    if (result.success) {
-      deviceInfo.innerHTML = `
-        <div class="adb-success">
-          <span class="success-icon">✅</span>
-          <span class="success-text">ADB installed!</span>
-        </div>
-      `;
-
-      // Retry ADB initialization
-      const retryResult = await window.electronAPI.retryAdb();
-      if (retryResult.success) {
-        // Re-enable connect button
-        elements.btnConnect.disabled = false;
-        elements.btnConnect.title = '';
-        updateDeviceUI();
-      } else {
-        showAdbError(retryResult.error);
-      }
+    state.adbDownload = null;
+    if (!result.success) {
+      state.adbError = { message: result.error || 'ADB download failed' };
     } else {
-      showAdbError(result.error);
+      // Re-initialize with the freshly installed binary. A failure arrives through the
+      // adb:error event; the generic text is only a fallback if it does not.
+      const retryResult = await window.electronAPI.retryAdb();
+      if (!retryResult.success && !state.adbError) {
+        state.adbError = { message: 'ADB server did not start after installation' };
+      }
     }
   } catch (err) {
-    showAdbError(err.message);
+    state.adbDownload = null;
+    state.adbError = { message: err.message };
   }
+  updateDeviceUI();
+  updateTunnelStatusUI();
 }
 
-// Make downloadAdb available globally
-window.downloadAdb = downloadAdb;
-
-// Show ADB installation help
-window.showAdbHelp = function() {
+// "Manual": installation help, opened in the host window over the status page.
+function showAdbHelp() {
   const modal = document.createElement('div');
   modal.className = 'modal active';
   modal.innerHTML = `
@@ -3257,15 +3039,9 @@ window.showAdbHelp = function() {
         <p>or</p>
         <pre>scoop install adb</pre>
       </div>
-      <button class="btn btn-primary" onclick="this.closest('.modal').remove()">Close</button>
+      <button class="btn btn-primary" type="button">Close</button>
     </div>
   `;
+  modal.querySelector('.btn-primary').addEventListener('click', () => modal.remove());
   document.body.appendChild(modal);
-};
-
-// Open external link - exposed via preload
-window.openExternal = function(url) {
-  // This will be handled by clicking the link directly
-  // Electron will open external links in default browser
-  return true;
-};
+}

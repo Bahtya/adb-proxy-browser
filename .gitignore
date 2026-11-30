@@ -28,3 +28,10 @@ Thumbs.db
 
 # Scratch
 tmp/
+
+# Output of the scripts/debug-* and scripts/test-* helpers
+scripts/debug-output/
+scripts/test-output/
+
+# AI coding assistant state (machine-local)
+.omc/

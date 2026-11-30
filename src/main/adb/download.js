@@ -57,21 +57,33 @@ function getBundledAdbPath() {
   return path.join(getPlatformToolsDir(), getAdbExecutableName());
 }
 
-// Download file
+// Download file (follows redirects, at most a handful: dl.google.com uses one)
 function downloadFile(url, dest) {
   return new Promise((resolve, reject) => {
     console.log(`[ADB] Downloading from ${url}`);
     const file = fs.createWriteStream(dest);
+    const fail = (err) => {
+      file.close();
+      fs.unlink(dest, () => {});
+      reject(err);
+    };
 
-    const request = (nextUrl) => {
+    const request = (nextUrl, redirects) => {
+      if (redirects > 5) {
+        fail(new Error('Too many redirects'));
+        return;
+      }
+
       https.get(nextUrl, (response) => {
-        if (response.statusCode === 302 || response.statusCode === 301) {
-          request(response.headers.location);
+        if (response.statusCode === 301 || response.statusCode === 302 || response.statusCode === 307 || response.statusCode === 308) {
+          response.resume();
+          request(response.headers.location, redirects + 1);
           return;
         }
 
         if (response.statusCode !== 200) {
-          reject(new Error(`Download failed: ${response.statusCode}`));
+          response.resume();
+          fail(new Error(`Download failed: HTTP ${response.statusCode}`));
           return;
         }
 
@@ -84,20 +96,19 @@ function downloadFile(url, dest) {
           process.stdout.write(`\r[ADB] Downloading: ${percent}%`);
         });
 
+        response.on('error', fail);
         response.pipe(file);
 
+        file.on('error', fail);
         file.on('finish', () => {
           file.close();
-          console.log('\n[ADB] Download complete');
+          console.log(`\n[ADB] Download complete (${downloaded} bytes)`);
           resolve();
         });
-      }).on('error', (err) => {
-        fs.unlink(dest, () => {});
-        reject(err);
-      });
+      }).on('error', fail);
     };
 
-    request(url);
+    request(url, 0);
   });
 }
 
@@ -179,10 +190,6 @@ async function downloadPlatformTools(onProgress, options = {}) {
 }
 
 module.exports = {
-  getPlatformToolsDir,
-  getDownloadedPlatformToolsDir,
-  getDevBundledPlatformToolsDir,
-  getPackagedPlatformToolsDir,
   getBundledAdbPath,
   downloadPlatformTools,
   extractZip
