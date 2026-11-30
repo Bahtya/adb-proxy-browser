@@ -410,11 +410,12 @@
         btnConnect.disabled = false;
       }
 
-      // Update config fields
+      // Update config fields, but never the one the user is typing in (pushes arrive
+      // every few seconds and would reset it mid-edit)
       if (data.config) {
-        proxyPort.value = data.config.localPort || 7890;
-        remotePort.value = data.config.remotePort || 7890;
-        proxyType.value = data.config.proxyType || 'http';
+        if (document.activeElement !== proxyPort) proxyPort.value = data.config.localPort || 7890;
+        if (document.activeElement !== remotePort) remotePort.value = data.config.remotePort || 7890;
+        if (document.activeElement !== proxyType) proxyType.value = data.config.proxyType || 'http';
       }
 
       tunnelProxyStatus.textContent = tunnel.proxyStatusLabel || 'Offline';

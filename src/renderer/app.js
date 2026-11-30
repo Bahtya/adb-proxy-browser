@@ -1044,10 +1044,12 @@ function setupTerminalResize() {
   }
 }
 
-// Pages of ours that live in webviews and talk to the host over console messages
+// Pages of ours that live in webviews and talk to the host over console messages.
+// Matched by directory, not by file name: https://evil.example/new-tab-page.html
+// must not count as one of ours.
 const rendererDir = location.href.substring(0, location.href.lastIndexOf('/'));
 const newTabUrl = (page) => `${rendererDir}/${page}`;
-const isInternalPage = (url) => !!url && (url.includes('adb-status-page.html') || url.includes('new-tab-page.html'));
+const isInternalPage = (url) => typeof url === 'string' && url.startsWith(`${rendererDir}/`);
 
 // Show the new-tab page in a webview and feed it bookmarks + recent history once loaded
 function loadNewTabPage(webview) {
@@ -1071,10 +1073,13 @@ function loadNewTabPage(webview) {
   });
 }
 
-// Toolbar status chip: one ADB status page tab, reused
+// Toolbar status chip: one ADB status page tab, reused. Goes by the live URL, since
+// a tab created as the status page may since have navigated elsewhere (tab.url is
+// only the URL it was created with).
 function openStatusPage() {
   for (const [id, tab] of tabManager.tabs) {
-    const isOpen = tab.url === 'adb-status' || tab.webview.getURL().includes('adb-status-page.html');
+    const url = tab.webview.getURL();
+    const isOpen = url.includes('adb-status-page.html') || (tab.url === 'adb-status' && !url);
     if (isOpen) {
       tabManager.switchTab(id);
       pushAdbStatusToWebview(tab.webview);
@@ -2490,6 +2495,10 @@ async function autoConnect() {
       state.connected = true;
       state.tunnelAlive = true;
       state.lastConnectError = '';
+      // A working tunnel means an earlier "server not running / binary not found"
+      // error is obsolete (adb started by hand in the meantime). adbkit-missing
+      // (fatal:false) stays: clipboard sync is still off.
+      if (state.adbError && state.adbError.fatal !== false) state.adbError = null;
       state.activeTunnelConfig = {
         localPort: state.config.localPort,
         remotePort: state.config.remotePort,

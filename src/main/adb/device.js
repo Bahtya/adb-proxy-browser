@@ -145,7 +145,12 @@ class DeviceManager extends EventEmitter {
       console.log('[ADB] Device manager initialized');
     } catch (err) {
       console.error('[ADB] Failed to initialize adbkit:', err.message);
-      this.emit('server:error', { message: `ADB kit error: ${err.message}` });
+      // fatal only when nothing works; with the server up, forwarding still does
+      this.emit('server:error', {
+        message: `ADB kit error: ${err.message}`,
+        fatal: !this._serverRunning,
+        help: 'Device list is polled every few seconds; clipboard sync needs the adbkit library.'
+      });
     }
   }
 

@@ -127,6 +127,8 @@ async function restartGivesUpOnce() {
 // L3: _startTracking retires the previous tracker; a stale 'end' cannot clear the live one
 async function trackingRetiresPrevious() {
   const dm = getDeviceManager();
+  dm._trackingPending = null;
+  dm.tracker = null;
   const trackers = [];
   dm.client = {
     trackDevices: async () => {
@@ -193,14 +195,20 @@ async function extractZipRoundTrip() {
 // Review finding: retry() re-enters init(); a fresh init must restore the restart budget
 async function initRestartsRestartBudget() {
   const dm = getDeviceManager();
+  // Tracking is stubbed out: where adbkit is installed (CI) a real trackDevices()
+  // would linger in _trackingPending and reject into the next test.
+  const realStartTracking = dm._startTracking;
   Object.assign(dm, {
     _checkServerRunningWithRetry: async () => true,
     _startHealthCheck() {},
     _updateDevicesWithRetry: async () => [],
+    _startTracking() {},
     _restartAttempts: 5,
     _gaveUp: true
   });
   await dm.init();
+  dm._startTracking = realStartTracking;
+  dm.client = null;
   assert.strictEqual(dm._serverRunning, true);
   assert.strictEqual(dm._restartAttempts, 0, 'init() must reset restart attempts');
   assert.strictEqual(dm._gaveUp, false, 'init() must clear the gave-up flag');

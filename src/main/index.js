@@ -412,6 +412,9 @@ class TerminalManager {
         this.connected = false;
         this.sshStream = null;
         this.sshConnection = null;
+        // Closed before the shell was up (e.g. disconnect() during the handshake):
+        // the pending connect must not hang forever. No-op once settled.
+        fail(new Error('Connection closed'));
       });
 
       this.sshConnection = conn; // so disconnect() can end a handshake that is still pending
@@ -1159,7 +1162,7 @@ app.whenReady().then(async () => {
       // (server still down) is worth interrupting the user for.
       adbManager.onServerError((err) => {
         if (adbManager.isReady() || !mainWindow || mainWindow.isDestroyed()) return;
-        mainWindow.webContents.send('adb:error', { message: err.message, help: err.help });
+        mainWindow.webContents.send('adb:error', { message: err.message, help: err.help, fatal: err.fatal });
       });
     }).catch(err => {
       perf.mark(`ADB init FAILED (${Date.now() - adbStart}ms): ${err.message}`);

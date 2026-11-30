@@ -67,6 +67,8 @@ function downloadFile(url, dest) {
       fs.unlink(dest, () => {});
       reject(err);
     };
+    // An open error (EACCES, EISDIR on the tmp path) fires before anything else
+    file.on('error', fail);
 
     const request = (nextUrl, redirects) => {
       if (redirects > 5) {
@@ -75,9 +77,18 @@ function downloadFile(url, dest) {
       }
 
       https.get(nextUrl, (response) => {
-        if (response.statusCode === 301 || response.statusCode === 302 || response.statusCode === 307 || response.statusCode === 308) {
+        if ([301, 302, 307, 308].includes(response.statusCode)) {
           response.resume();
-          request(response.headers.location, redirects + 1);
+          const { location } = response.headers;
+          if (!location) {
+            fail(new Error(`Redirect without Location from ${nextUrl}`));
+            return;
+          }
+          try {
+            request(new URL(location, nextUrl).href, redirects + 1);
+          } catch (err) {
+            fail(new Error(`Invalid redirect from ${nextUrl}: ${location}`));
+          }
           return;
         }
 
@@ -99,7 +110,6 @@ function downloadFile(url, dest) {
         response.on('error', fail);
         response.pipe(file);
 
-        file.on('error', fail);
         file.on('finish', () => {
           file.close();
           console.log(`\n[ADB] Download complete (${downloaded} bytes)`);
