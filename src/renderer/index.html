@@ -126,15 +126,17 @@
               <svg viewBox="0 0 24 24" width="14" height="14" style="vertical-align: middle; margin-right: 6px;">
                 <path fill="currentColor" d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4-4 4z"/>
               </svg>
-              <span id="terminal-title-text">ADB Terminal</span>
+              <span id="terminal-title-text">Terminal</span>
             </span>
-            <div class="terminal-mode-switch" role="tablist" aria-label="Terminal mode">
-              <button id="btn-terminal-mode-adb" class="terminal-mode-btn active" type="button" role="tab" aria-selected="true">ADB</button>
-              <button id="btn-terminal-mode-ssh" class="terminal-mode-btn" type="button" role="tab" aria-selected="false">SSH</button>
+            <!-- One tab per session; sessions keep running while their tab is not active -->
+            <div id="terminal-tabs" class="terminal-tabs" role="tablist" aria-label="Terminal sessions"></div>
+            <div class="terminal-add">
+              <button id="btn-terminal-add-adb" class="terminal-add-btn" type="button" title="New ADB shell session">+ ADB</button>
+              <button id="btn-terminal-add-ssh" class="terminal-add-btn" type="button" title="New SSH session">+ SSH</button>
             </div>
           </div>
           <div class="terminal-status" id="terminal-status"></div>
-          <button id="btn-close-terminal" class="btn-close-terminal" title="Close terminal" aria-label="Close terminal">&times;</button>
+          <button id="btn-close-terminal" class="btn-close-terminal" title="Close terminal panel (sessions keep running)" aria-label="Close terminal">&times;</button>
         </div>
         <div class="terminal-presence is-disconnected" id="terminal-presence">
           <span class="terminal-presence-dot" aria-hidden="true"></span>

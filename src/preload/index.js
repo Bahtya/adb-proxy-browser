@@ -33,11 +33,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getBookmarks: () => ipcRenderer.invoke('bookmarks:getAll'),
   saveBookmarks: (bookmarks) => ipcRenderer.invoke('bookmarks:save', bookmarks),
 
-  // Terminal
-  terminalConnect: (options) => ipcRenderer.invoke('terminal:connect', options),
-  terminalWrite: (data) => ipcRenderer.invoke('terminal:write', data),
-  terminalResize: (cols, rows) => ipcRenderer.invoke('terminal:resize', cols, rows),
-  terminalDisconnect: () => ipcRenderer.invoke('terminal:disconnect'),
+  // Terminal sessions (any number, addressed by id)
+  terminalCreate: (options) => ipcRenderer.invoke('terminal:create', options),
+  terminalWrite: (id, data) => ipcRenderer.invoke('terminal:write', id, data),
+  terminalResize: (id, cols, rows) => ipcRenderer.invoke('terminal:resize', id, cols, rows),
+  terminalClose: (id) => ipcRenderer.invoke('terminal:close', id),
   onTerminalData: (callback) => ipcRenderer.on('terminal:data', (event, data) => callback(data)),
   onTerminalClose: (callback) => ipcRenderer.on('terminal:close', (event, data) => callback(data)),
 

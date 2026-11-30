@@ -1045,21 +1045,79 @@ body {
   white-space: nowrap;
 }
 
-.terminal-mode-switch {
-  display: inline-flex;
+/* Session tabs */
+.terminal-tabs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   align-items: center;
   gap: 4px;
-  padding: 3px;
-  border-radius: 999px;
-  background: #202020;
-  border: 1px solid #3c3c3c;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.terminal-mode-btn {
-  min-width: 52px;
-  padding: 5px 10px;
-  border: none;
-  border-radius: 999px;
+.terminal-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.terminal-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid #3c3c3c;
+  border-radius: 6px;
+  background: #202020;
+  color: #9ca3af;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.terminal-tab:hover {
+  color: #f3f4f6;
+  border-color: #4b5563;
+}
+
+.terminal-tab.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
+
+.terminal-tab.closed:not(.active) {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.terminal-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.terminal-tab-close:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.terminal-add {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.terminal-add-btn {
+  padding: 4px 8px;
+  border: 1px dashed #3c3c3c;
+  border-radius: 6px;
   background: transparent;
   color: #9ca3af;
   font-size: 11px;
@@ -1069,13 +1127,19 @@ body {
   transition: var(--transition);
 }
 
-.terminal-mode-btn:hover {
-  color: #f3f4f6;
+.terminal-add-btn:hover {
+  color: #fff;
+  border-color: #6366f1;
 }
 
-.terminal-mode-btn.active {
-  background: #2563eb;
-  color: #fff;
+/* One wrapper per session; only the active one is laid out, the rest keep running hidden */
+.terminal-session {
+  display: none;
+  height: 100%;
+}
+
+.terminal-session.active {
+  display: block;
 }
 
 .terminal-status {

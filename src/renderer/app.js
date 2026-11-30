@@ -48,12 +48,13 @@ const elements = {
   terminalPanel: document.getElementById('terminal-panel'),
   terminalContainer: document.getElementById('terminal-container'),
   terminalTitleText: document.getElementById('terminal-title-text'),
+  terminalTabs: document.getElementById('terminal-tabs'),
+  btnTerminalAddAdb: document.getElementById('btn-terminal-add-adb'),
+  btnTerminalAddSsh: document.getElementById('btn-terminal-add-ssh'),
   terminalStatus: document.getElementById('terminal-status'),
   terminalPresence: document.getElementById('terminal-presence'),
   terminalPresenceLabel: document.getElementById('terminal-presence-label'),
   terminalPresenceHint: document.getElementById('terminal-presence-hint'),
-  btnTerminalModeAdb: document.getElementById('btn-terminal-mode-adb'),
-  btnTerminalModeSsh: document.getElementById('btn-terminal-mode-ssh'),
   btnCloseTerminal: document.getElementById('btn-close-terminal'),
   terminalResizeHandle: document.getElementById('terminal-resize-handle')
 };
@@ -88,47 +89,98 @@ class URLHistory {
   }
 }
 
-// Terminal Manager - xterm.js terminal with ADB shell and SSH switching
-class TerminalManager {
-  constructor() {
-    this.terminal = null;
-    this.fitAddon = null;
+// Terminal panel: any number of xterm.js sessions (adb shell, or SSH through the adb
+// forward) side by side in tabs. Every session owns its own Terminal and keeps
+// running while hidden, so switching tabs loses nothing and reconnects nothing.
+const TERMINAL_SCROLLBACK = 10000;
+const TERMINAL_THEME = {
+  background: '#1e1e1e',
+  foreground: '#cccccc',
+  cursor: '#ffffff',
+  cursorAccent: '#1e1e1e',
+  selectionBackground: '#264f78',
+  black: '#000000',
+  red: '#cd3131',
+  green: '#0dbc79',
+  yellow: '#e5e510',
+  blue: '#2472c8',
+  magenta: '#bc3fbc',
+  cyan: '#11a8cd',
+  white: '#e5e5e5',
+  brightBlack: '#666666',
+  brightRed: '#f14c4c',
+  brightGreen: '#23d18b',
+  brightYellow: '#f5f543',
+  brightBlue: '#3b8eea',
+  brightMagenta: '#d670d6',
+  brightCyan: '#29b8db',
+  brightWhite: '#e5e5e5'
+};
+
+function normalizeTerminalMode(mode) {
+  return mode === 'ssh' ? 'ssh' : 'adb';
+}
+
+class TerminalSession {
+  constructor(key, id, mode) {
+    this.key = key;          // local tab key (stable before main has assigned an id)
+    this.id = id;            // main-side session id, null while connecting
+    this.mode = normalizeTerminalMode(mode);
+    this.connecting = true;  // until main confirms the shell
     this.connected = false;
-    this.connecting = false;
-    this.connectedMode = null;
-    this.mode = this.loadMode();
+    this.closed = false;     // main reported the end; the output stays readable
+    this.disposed = false;   // tab removed
+    this.stage = 'connecting';
+    this.stageHint = '';
+    this.index = 0;
+    // Local echo for the pty-less `adb shell` (see handleAdbLocalInput)
     this.localAdbInput = '';
     this.adbPromptVisible = false;
     this.adbPromptTimer = null;
+
+    this.wrapper = document.createElement('div');
+    this.wrapper.className = 'terminal-session';
+    this.terminal = new Terminal({
+      theme: TERMINAL_THEME,
+      fontFamily: 'Consolas, "Courier New", monospace',
+      fontSize: 14,
+      lineHeight: 1.2,
+      cursorBlink: true,
+      cursorStyle: 'block',
+      scrollback: TERMINAL_SCROLLBACK,
+      allowProposedApi: true
+    });
+    this.fitAddon = new FitAddon();
+    this.terminal.loadAddon(this.fitAddon);
+    this.terminal.open(this.wrapper);
+
+    this.terminal.onData((data) => {
+      if (!this.connected) return;
+      if (this.mode === 'adb') this.handleAdbLocalInput(data);
+      window.electronAPI.terminalWrite(this.id, data).catch(() => {});
+    });
+    this.terminal.onResize(({ cols, rows }) => {
+      if (this.connected) window.electronAPI.terminalResize(this.id, cols, rows).catch(() => {});
+    });
   }
 
-  normalizeMode(mode) {
-    return mode === 'ssh' ? 'ssh' : 'adb';
+  get modeLabel() {
+    return this.mode === 'ssh' ? 'SSH' : 'ADB';
   }
 
-  loadMode() {
-    try {
-      return this.normalizeMode(localStorage.getItem('terminal_mode'));
-    } catch (e) {
-      console.warn('[Terminal] Failed to load saved mode:', e);
-      return 'adb';
-    }
+  get title() {
+    return `${this.modeLabel} ${this.index || ''}`.trim();
   }
 
-  saveMode(mode) {
-    try {
-      localStorage.setItem('terminal_mode', this.normalizeMode(mode));
-    } catch (e) {
-      console.warn('[Terminal] Failed to save terminal mode:', e);
-    }
+  write(text) {
+    this.terminal.write(text);
   }
 
-  getModeLabel(mode = this.mode) {
-    return this.normalizeMode(mode) === 'ssh' ? 'SSH' : 'ADB';
-  }
-
-  getModeTitle(mode = this.mode) {
-    return this.normalizeMode(mode) === 'ssh' ? 'SSH Terminal' : 'ADB Terminal';
+  // The presence strip under the header describes the active session's stage.
+  setStage(stage, hint = '') {
+    this.stage = stage;
+    this.stageHint = hint;
+    terminalPanel.renderPresence();
   }
 
   clearAdbPromptTimer() {
@@ -144,77 +196,29 @@ class TerminalManager {
     this.adbPromptVisible = false;
   }
 
-  updateInteractionState(stage, hint = '') {
-    const presenceEl = elements.terminalPresence;
-    const labelEl = elements.terminalPresenceLabel;
-    const hintEl = elements.terminalPresenceHint;
-    if (!presenceEl || !labelEl || !hintEl) return;
-
-    const defaults = {
-      disconnected: {
-        label: 'Disconnected',
-        hint: 'Open the terminal to start a shell session.'
-      },
-      connecting: {
-        label: `Opening ${this.getModeLabel()}`,
-        hint: `Preparing the ${this.getModeLabel().toLowerCase()} session...`
-      },
-      credentials: {
-        label: 'Waiting For Credentials',
-        hint: 'Enter your SSH username and password to continue.'
-      },
-      ready: {
-        label: `${this.getModeLabel(this.connectedMode || this.mode)} Ready`,
-        hint: this.normalizeMode(this.connectedMode || this.mode) === 'adb'
-          ? 'Blue ">" means you can type. Press Enter to run the command.'
-          : 'Use the remote shell prompt in the terminal to keep typing.'
-      },
-      typing: {
-        label: 'Typing',
-        hint: 'Your command is still being edited. Press Enter to run it.'
-      },
-      running: {
-        label: 'Running',
-        hint: 'The command was sent to the device. Waiting for response...'
-      },
-      output: {
-        label: 'Streaming Output',
-        hint: 'Device output is still arriving. A new prompt appears when it settles.'
-      },
-      error: {
-        label: 'Needs Attention',
-        hint: 'Check the latest terminal message for details.'
-      }
-    };
-
-    const next = defaults[stage] || defaults.disconnected;
-    presenceEl.className = `terminal-presence is-${stage}`;
-    labelEl.textContent = next.label;
-    hintEl.textContent = hint || next.hint;
-  }
-
   renderAdbPrompt() {
-    if (!this.terminal || this.connectedMode !== 'adb' || this.adbPromptVisible) {
+    if (!this.connected || this.mode !== 'adb' || this.adbPromptVisible) {
       return;
     }
-
     this.terminal.write('\x1b[38;2;96;165;250m>\x1b[0m ');
     this.adbPromptVisible = true;
-    this.updateInteractionState('ready');
+    this.setStage('ready');
   }
 
   scheduleAdbPrompt(delay = 220) {
-    if (this.connectedMode !== 'adb') return;
+    if (this.mode !== 'adb' || !this.connected) return;
 
     this.clearAdbPromptTimer();
     this.adbPromptTimer = setTimeout(() => {
-      if (!this.connected || this.connectedMode !== 'adb' || this.localAdbInput) {
+      if (!this.connected || this.mode !== 'adb' || this.localAdbInput) {
         return;
       }
       this.renderAdbPrompt();
     }, delay);
   }
 
+  // `adb shell` over a pipe has no pty, hence no echo and no prompt: echo typed
+  // keys locally and draw a blue "> " prompt when the device is quiet.
   handleAdbLocalInput(data) {
     for (const char of data) {
       if (char === '\r') {
@@ -222,7 +226,7 @@ class TerminalManager {
         const hadCommand = this.localAdbInput.trim().length > 0;
         this.localAdbInput = '';
         this.adbPromptVisible = false;
-        this.updateInteractionState(hadCommand ? 'running' : 'ready');
+        this.setStage(hadCommand ? 'running' : 'ready');
         if (!hadCommand) {
           this.scheduleAdbPrompt(120);
         }
@@ -234,7 +238,7 @@ class TerminalManager {
           this.localAdbInput = this.localAdbInput.slice(0, -1);
           this.terminal.write('\b \b');
         }
-        this.updateInteractionState(this.localAdbInput ? 'typing' : 'ready');
+        this.setStage(this.localAdbInput ? 'typing' : 'ready');
         continue;
       }
 
@@ -244,7 +248,7 @@ class TerminalManager {
         }
         this.localAdbInput += '  ';
         this.terminal.write('  ');
-        this.updateInteractionState('typing');
+        this.setStage('typing');
         continue;
       }
 
@@ -252,7 +256,7 @@ class TerminalManager {
         this.localAdbInput = '';
         this.adbPromptVisible = false;
         this.terminal.write('^C\r\n');
-        this.updateInteractionState('ready', 'Command interrupted. You can type the next one.');
+        this.setStage('ready', 'Command interrupted. You can type the next one.');
         this.scheduleAdbPrompt(120);
         continue;
       }
@@ -267,18 +271,16 @@ class TerminalManager {
 
       this.localAdbInput += char;
       this.terminal.write(char);
-      this.updateInteractionState('typing');
+      this.setStage('typing');
     }
   }
 
-  handleTerminalData(data) {
-    if (!this.terminal) return;
-
-    if (this.connectedMode === 'adb') {
+  handleData(data) {
+    if (this.mode === 'adb') {
       this.clearAdbPromptTimer();
       this.adbPromptVisible = false;
       if (data && data.trim()) {
-        this.updateInteractionState('output');
+        this.setStage('output');
       }
       this.terminal.write(data);
       this.scheduleAdbPrompt();
@@ -288,27 +290,422 @@ class TerminalManager {
     this.terminal.write(data);
   }
 
-  updateModeUI() {
-    const isAdb = this.mode === 'adb';
+  dispose() {
+    this.disposed = true;
+    this.connected = false;
+    this.resetAdbFlowState();
+    this.terminal.dispose();
+    this.wrapper.remove();
+  }
+}
 
-    if (elements.terminalTitleText) {
-      elements.terminalTitleText.textContent = this.getModeTitle();
-    }
+class TerminalPanel {
+  constructor() {
+    this.sessions = new Map();     // key -> TerminalSession
+    this.byId = new Map();         // main-side id -> TerminalSession
+    this.activeKey = null;
+    this.index = { adb: 0, ssh: 0 };
+    this.mode = this.loadMode();   // mode of the last session (default for the next)
+    this.credentials = null;       // SSH credentials for this run, prompted once
+    this.promptNextSsh = true;     // ask again after a failed attempt or first use
+    this.xtermReady = false;
+    this.listening = false;
+    this.isOpen = false;
+    // Output main pushes before our create() call has resolved with the id.
+    this.pendingData = new Map();
+    this._keyCounter = 0;
+  }
 
-    if (elements.btnTerminalModeAdb) {
-      elements.btnTerminalModeAdb.classList.toggle('active', isAdb);
-      elements.btnTerminalModeAdb.setAttribute('aria-selected', String(isAdb));
-    }
+  normalizeMode(mode) {
+    return normalizeTerminalMode(mode);
+  }
 
-    if (elements.btnTerminalModeSsh) {
-      elements.btnTerminalModeSsh.classList.toggle('active', !isAdb);
-      elements.btnTerminalModeSsh.setAttribute('aria-selected', String(!isAdb));
+  loadMode() {
+    try {
+      return normalizeTerminalMode(localStorage.getItem('terminal_mode'));
+    } catch (e) {
+      return 'adb';
     }
   }
 
-  /**
-   * Load saved credentials via main process (safeStorage-encrypted)
-   */
+  saveMode(mode) {
+    this.mode = normalizeTerminalMode(mode);
+    try {
+      localStorage.setItem('terminal_mode', this.mode);
+    } catch (e) {
+      console.warn('[Terminal] Failed to save terminal mode:', e);
+    }
+  }
+
+  getModeTitle(mode = this.mode) {
+    return normalizeTerminalMode(mode) === 'ssh' ? 'SSH Terminal' : 'ADB Terminal';
+  }
+
+  get active() {
+    return this.activeKey !== null ? this.sessions.get(this.activeKey) || null : null;
+  }
+
+  hasLiveSession() {
+    for (const session of this.sessions.values()) {
+      if (session.connected || session.connecting) return true;
+    }
+    return false;
+  }
+
+  // ---- panel visibility (sessions keep running while hidden) ----
+  async toggle() {
+    if (this.isOpen) {
+      this.hide();
+    } else {
+      await this.open();
+    }
+  }
+
+  async open() {
+    this.isOpen = true;
+    elements.terminalPanel.classList.remove('hidden');
+    elements.terminalResizeHandle.classList.remove('hidden');
+    elements.btnTerminal.classList.add('active');
+    document.querySelector('.main-content').classList.add('terminal-open');
+
+    if (!this.listening) {
+      this.listening = true;
+      window.electronAPI.onTerminalData(({ id, data }) => this.onData(id, data));
+      window.electronAPI.onTerminalClose(({ id, reason }) => this.onClose(id, reason));
+      elements.terminalContainer.addEventListener('click', () => this.focusActive());
+      window.addEventListener('resize', () => this.fitActive());
+    }
+
+    if (this.sessions.size === 0) {
+      await this.create(this.mode);
+    }
+    setTimeout(() => {
+      this.fitActive();
+      this.focusActive();
+    }, 100);
+    setTimeout(() => resizeWebviewsToContainer(), 50);
+  }
+
+  hide() {
+    this.isOpen = false;
+    elements.terminalPanel.classList.add('hidden');
+    elements.terminalResizeHandle.classList.add('hidden');
+    elements.btnTerminal.classList.remove('active');
+    document.querySelector('.main-content').classList.remove('terminal-open');
+    setTimeout(() => resizeWebviewsToContainer(), 50);
+  }
+
+  // ---- sessions ----
+  async ensureXterm() {
+    if (this.xtermReady) return;
+    await loadXterm();
+    if (!window.Terminal || !window.FitAddon) {
+      throw new Error('xterm.js failed to load');
+    }
+    this.xtermReady = true;
+  }
+
+  async create(mode) {
+    mode = normalizeTerminalMode(mode);
+    this.saveMode(mode);
+    try {
+      await this.ensureXterm();
+    } catch (err) {
+      console.error('[Terminal] Cannot open a session:', err.message);
+      alert('Terminal library failed to load: ' + err.message);
+      return null;
+    }
+
+    const key = `s${++this._keyCounter}`;
+    const session = new TerminalSession(key, null, mode);
+    session.index = ++this.index[mode];
+    this.sessions.set(key, session);
+    elements.terminalContainer.appendChild(session.wrapper);
+    this.switchTo(key);
+
+    session.write(`\x1b[36m=== ${session.title} ===\x1b[0m\r\n`);
+    if (mode === 'adb') {
+      session.write('\x1b[90mDirect interactive shell over adb.\x1b[90m Blue ">" means ready for input.\x1b[0m\r\n\r\n');
+    }
+
+    const started = Date.now();
+    if (mode === 'ssh') {
+      session.setStage('credentials');
+      const credentials = await this.getSshCredentials();
+      if (session.disposed) return session;
+      if (!credentials) {
+        session.write('\r\n\x1b[33mConnection cancelled by user.\x1b[0m\r\n');
+        this.markClosed(session, 'Cancelled');
+        return session;
+      }
+      session.write('\x1b[90mForwarding the SSH port through adb and connecting to sshd...\x1b[0m\r\n');
+      try {
+        const { id } = await window.electronAPI.terminalCreate({
+          mode: 'ssh',
+          username: credentials.username,
+          password: credentials.password,
+          localPort: parseInt(state.config.sshPort, 10) || 8022,
+          remotePort: parseInt(state.config.sshRemotePort, 10) || 8022
+        });
+        if (!this.adopt(session, id)) return session;
+        session.write(`\r\n\x1b[32mSSH connected in ${Date.now() - started}ms.\x1b[0m\r\n\r\n`);
+        session.setStage('ready');
+      } catch (err) {
+        this.failSession(session, err.message, [
+          'Make sure sshd is running in Termux (run: sshd)',
+          'Check username with: whoami',
+          'Reset password with: passwd',
+          'Verify the phone is still connected over adb'
+        ]);
+        // Wrong password or stale saved credentials: ask again next time.
+        this.promptNextSsh = true;
+        return session;
+      }
+    } else {
+      session.write('\x1b[90mOpening interactive adb shell...\x1b[0m\r\n');
+      try {
+        const { id } = await window.electronAPI.terminalCreate({ mode: 'adb' });
+        if (!this.adopt(session, id)) return session;
+        session.write(`\r\n\x1b[32mADB shell connected in ${Date.now() - started}ms.\x1b[0m\r\n\r\n`);
+        session.renderAdbPrompt();
+      } catch (err) {
+        this.failSession(session, err.message, [
+          'Confirm the phone is visible to adb',
+          'Reconnect USB if the shell exits immediately',
+          'Retry after the adb connection becomes stable'
+        ]);
+        return session;
+      }
+    }
+
+    this.renderStatus();
+    this.fitActive();
+    this.focusActive();
+    this.syncState();
+    return session;
+  }
+
+  // main confirmed the session: bind its id and replay anything it already sent.
+  adopt(session, id) {
+    if (session.disposed) {
+      // The tab was closed while main was still connecting: do not leave a zombie.
+      window.electronAPI.terminalClose(id).catch(() => {});
+      return false;
+    }
+    session.id = id;
+    session.connecting = false;
+    session.connected = true;
+    this.byId.set(id, session);
+    const buffered = this.pendingData.get(id);
+    if (buffered) {
+      this.pendingData.delete(id);
+      for (const text of buffered) session.handleData(text);
+    }
+    this.renderTabs();
+    this.renderStatus();
+    this.renderPresence();
+    return true;
+  }
+
+  failSession(session, message, tips) {
+    state.terminalLastError = message;
+    session.connecting = false;
+    session.write(`\r\n\x1b[31m${session.modeLabel} session failed.\x1b[0m\r\n`);
+    session.write(`\x1b[31mError: ${message}\x1b[0m\r\n`);
+    session.write('\r\n\x1b[33mTroubleshooting tips:\x1b[0m\r\n');
+    tips.forEach((tip, i) => session.write(`\x1b[33m${i + 1}. ${tip}\x1b[0m\r\n`));
+    this.markClosed(session, message);
+  }
+
+  markClosed(session, reason) {
+    if (session.closed) return;
+    session.closed = true;
+    session.connecting = false;
+    session.connected = false;
+    session.resetAdbFlowState();
+    session.write(`\r\n\x1b[33m[${session.title} closed${reason ? `: ${reason}` : ''}]\x1b[0m\r\n`);
+    session.setStage('disconnected', `${session.title} closed${reason ? `: ${reason}` : '.'}`);
+    this.renderTabs();
+    this.renderStatus();
+    this.syncState();
+  }
+
+  async close(key) {
+    const session = this.sessions.get(key);
+    if (!session) return;
+    if (session.id && !session.closed) {
+      await window.electronAPI.terminalClose(session.id).catch(() => {});
+    }
+    this.remove(session);
+  }
+
+  remove(session) {
+    this.sessions.delete(session.key);
+    if (session.id) this.byId.delete(session.id);
+    session.dispose();
+    if (this.sessions.size === 0) state.terminalLastError = '';
+    if (this.activeKey === session.key) {
+      this.activeKey = null;
+      const rest = [...this.sessions.keys()];
+      if (rest.length) {
+        this.switchTo(rest[rest.length - 1]);
+      } else if (this.isOpen) {
+        // An empty panel is pointless: start a fresh default session.
+        this.create(this.mode);
+      }
+    }
+    this.renderTabs();
+    this.syncState();
+  }
+
+  switchTo(key) {
+    const target = this.sessions.get(key);
+    if (!target) return;
+    this.sessions.forEach((session) => {
+      session.wrapper.classList.toggle('active', session.key === key);
+    });
+    this.activeKey = key;
+    if (elements.terminalTitleText) {
+      elements.terminalTitleText.textContent = target.title;
+    }
+    this.renderTabs();
+    this.renderPresence();
+    this.renderStatus();
+    this.fitActive();
+    this.focusActive();
+  }
+
+  onData(id, data) {
+    const session = this.byId.get(id);
+    if (!session) {
+      // Can arrive before create() resolves (16ms flush vs IPC round trip).
+      if (this.pendingData.has(id)) this.pendingData.get(id).push(data);
+      else this.pendingData.set(id, [data]);
+      return;
+    }
+    session.handleData(data);
+  }
+
+  onClose(id, reason) {
+    const session = this.byId.get(id);
+    if (session) {
+      this.markClosed(session, reason);
+    } else {
+      this.pendingData.delete(id);
+    }
+  }
+
+  // ---- header: tabs, status, presence ----
+  renderTabs() {
+    const bar = elements.terminalTabs;
+    if (!bar) return;
+    bar.innerHTML = '';
+    for (const session of this.sessions.values()) {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = `terminal-tab${session.key === this.activeKey ? ' active' : ''}${session.closed ? ' closed' : ''}`;
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', String(session.key === this.activeKey));
+      tab.title = session.closed ? session.stageHint : `${session.title} session`;
+
+      const label = document.createElement('span');
+      label.className = 'terminal-tab-label';
+      label.textContent = session.title;
+      tab.appendChild(label);
+
+      const closeBtn = document.createElement('span');
+      closeBtn.className = 'terminal-tab-close';
+      closeBtn.setAttribute('role', 'button');
+      closeBtn.title = 'Close session';
+      closeBtn.textContent = '×';
+      closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.close(session.key);
+      });
+      tab.appendChild(closeBtn);
+
+      tab.addEventListener('click', () => this.switchTo(session.key));
+      bar.appendChild(tab);
+    }
+  }
+
+  renderStatus() {
+    const statusEl = elements.terminalStatus;
+    const session = this.active;
+    statusEl.className = 'terminal-status';
+    if (!session) {
+      statusEl.textContent = '';
+      return;
+    }
+    if (session.connecting) {
+      statusEl.classList.add('connecting');
+      statusEl.textContent = `Opening ${session.modeLabel}...`;
+    } else if (session.connected) {
+      statusEl.classList.add('connected');
+      statusEl.textContent = `${session.modeLabel} connected`;
+    } else if (session.closed) {
+      statusEl.textContent = 'Closed';
+    } else {
+      statusEl.textContent = '';
+    }
+  }
+
+  renderPresence() {
+    const presenceEl = elements.terminalPresence;
+    const labelEl = elements.terminalPresenceLabel;
+    const hintEl = elements.terminalPresenceHint;
+    const session = this.active;
+    if (!presenceEl || !labelEl || !hintEl) return;
+
+    const label = session ? session.modeLabel : 'Terminal';
+    const defaults = {
+      disconnected: { label: 'Disconnected', hint: 'Open the terminal to start a shell session.' },
+      connecting: { label: `Opening ${label}`, hint: `Preparing the ${label.toLowerCase()} session...` },
+      credentials: { label: 'Waiting For Credentials', hint: 'Enter your SSH username and password to continue.' },
+      ready: {
+        label: `${label} Ready`,
+        hint: (session ? session.mode : 'adb') === 'adb'
+          ? 'Blue ">" means you can type. Press Enter to run the command.'
+          : 'Use the remote shell prompt in the terminal to keep typing.'
+      },
+      typing: { label: 'Typing', hint: 'Your command is still being edited. Press Enter to run it.' },
+      running: { label: 'Running', hint: 'The command was sent to the device. Waiting for response...' },
+      output: { label: 'Streaming Output', hint: 'Device output is still arriving. A new prompt appears when it settles.' },
+      error: { label: 'Needs Attention', hint: 'Check the latest terminal message for details.' }
+    };
+    const stage = session ? session.stage : 'disconnected';
+    const next = defaults[stage] || defaults.disconnected;
+
+    presenceEl.className = `terminal-presence is-${stage}`;
+    labelEl.textContent = next.label;
+    hintEl.textContent = (session && session.stageHint) || next.hint;
+  }
+
+  // The status page shows one terminal line: the most alive state of any session.
+  syncState() {
+    const sessions = [...this.sessions.values()];
+    let status = 'disconnected';
+    if (sessions.some((s) => s.connected)) status = 'connected';
+    else if (sessions.some((s) => s.connecting)) status = 'connecting';
+    else if (state.terminalLastError) status = 'error';
+    if (status !== 'error') state.terminalLastError = '';
+    state.terminalStatus = status;
+    updateTunnelStatusUI();
+  }
+
+  // ---- SSH credentials ----
+  // Asked for on the first SSH session and again after a failed attempt (prefilled
+  // from safeStorage); further sessions in this run reuse what worked.
+  async getSshCredentials() {
+    if (!this.promptNextSsh && this.credentials) return this.credentials;
+    const picked = await this.promptCredentials();
+    if (picked) {
+      this.credentials = picked;
+      this.promptNextSsh = false;
+    }
+    return picked;
+  }
+
   async loadCredentials() {
     try {
       const data = await window.electronAPI.loadCredentials();
@@ -319,21 +716,14 @@ class TerminalManager {
     return null;
   }
 
-  /**
-   * Save credentials via main process (safeStorage-encrypted)
-   */
   async saveCredentials(username, password) {
     try {
       await window.electronAPI.saveCredentials({ username, password });
-      console.log('[Terminal] Credentials saved');
     } catch (e) {
       console.warn('[Terminal] Failed to save credentials:', e);
     }
   }
 
-  /**
-   * Clear saved credentials via main process
-   */
   async clearCredentials() {
     try {
       await window.electronAPI.clearCredentials();
@@ -342,197 +732,10 @@ class TerminalManager {
     }
   }
 
-  /**
-   * Initialize xterm.js terminal (lazy load on first use)
-   */
-  async init() {
-    if (this.terminal) {
-      this.updateModeUI();
-      return;
-    }
-
-    // Lazy load xterm.js (half a megabyte) the first time the terminal opens
-    await loadXterm();
-
-    // Use global xterm from script tags
-    // Terminal might be at window.Terminal or window.Terminal.Terminal
-    let Terminal = window.Terminal;
-    let FitAddon = window.FitAddon;
-
-    // Handle UMD module exports
-    if (Terminal && Terminal.Terminal) {
-      Terminal = Terminal.Terminal;
-    }
-    if (FitAddon && FitAddon.FitAddon) {
-      FitAddon = FitAddon.FitAddon;
-    }
-
-    if (!Terminal || !FitAddon) {
-      console.error('xterm.js not loaded', { Terminal, FitAddon });
-      return;
-    }
-
-    // Create terminal instance
-    this.terminal = new Terminal({
-      theme: {
-        background: '#1e1e1e',
-        foreground: '#cccccc',
-        cursor: '#ffffff',
-        cursorAccent: '#1e1e1e',
-        selectionBackground: '#264f78',
-        black: '#000000',
-        red: '#cd3131',
-        green: '#0dbc79',
-        yellow: '#e5e510',
-        blue: '#2472c8',
-        magenta: '#bc3fbc',
-        cyan: '#11a8cd',
-        white: '#e5e5e5',
-        brightBlack: '#666666',
-        brightRed: '#f14c4c',
-        brightGreen: '#23d18b',
-        brightYellow: '#f5f543',
-        brightBlue: '#3b8eea',
-        brightMagenta: '#d670d6',
-        brightCyan: '#29b8db',
-        brightWhite: '#e5e5e5'
-      },
-      fontFamily: 'Consolas, "Courier New", monospace',
-      fontSize: 14,
-      lineHeight: 1.2,
-      cursorBlink: true,
-      cursorStyle: 'block',
-      allowProposedApi: true
-    });
-
-    // Create fit addon
-    this.fitAddon = new FitAddon();
-    this.terminal.loadAddon(this.fitAddon);
-
-    // Open terminal in container
-    this.terminal.open(elements.terminalContainer);
-
-    // Fit to container
-    setTimeout(() => {
-      this.fit();
-      this.focusTerminal();
-    }, 100);
-
-    elements.terminalContainer.addEventListener('click', () => {
-      this.focusTerminal();
-    });
-
-    // Handle input
-    this.terminal.onData((data) => {
-      if (this.connected) {
-        if (this.connectedMode === 'adb') {
-          this.handleAdbLocalInput(data);
-        }
-        window.electronAPI.terminalWrite(data);
-      }
-    });
-
-    // Handle resize
-    this.terminal.onResize(({ cols, rows }) => {
-      if (this.connected) {
-        window.electronAPI.terminalResize(cols, rows);
-      }
-    });
-
-    // Listen for data from main process
-    window.electronAPI.onTerminalData((data) => {
-      this.handleTerminalData(data);
-    });
-
-    // Listen for close event
-    window.electronAPI.onTerminalClose((data) => {
-      const closedMode = this.normalizeMode(data && data.mode ? data.mode : this.connectedMode);
-      this.resetAdbFlowState();
-      this.connected = false;
-      this.connecting = false;
-      this.connectedMode = null;
-      this.updateStatus('disconnected');
-      this.updateInteractionState('disconnected', `${this.getModeTitle(closedMode)} closed${data && data.reason ? `: ${data.reason}` : '.'}`);
-      this.updateModeUI();
-      this.terminal.write(`\r\n\x1b[33m[${this.getModeTitle(closedMode)} closed${data && data.reason ? `: ${data.reason}` : ''}]\x1b[0m\r\n`);
-    });
-
-    // Handle window resize
-    window.addEventListener('resize', () => {
-      this.fit();
-    });
-
-    this.updateModeUI();
-    this.updateInteractionState('disconnected');
-  }
-
-  /**
-   * Fit terminal to container
-   */
-  fit() {
-    if (this.terminal && this.fitAddon) {
-      try {
-        this.fitAddon.fit();
-      } catch (e) {
-        console.warn('Failed to fit terminal:', e);
-      }
-    }
-  }
-
-  focusTerminal() {
-    if (!this.terminal) return;
-
-    try {
-      this.terminal.focus();
-    } catch (e) {
-      console.warn('Failed to focus terminal:', e);
-    }
-  }
-
-  /**
-   * Update status indicator
-   */
-  updateStatus(status, message = '') {
-    const statusEl = elements.terminalStatus;
-    statusEl.className = 'terminal-status';
-
-    state.terminalStatus = status;
-    state.terminalMessage = message || '';
-    if (status !== 'error') {
-      state.terminalLastError = '';
-    }
-
-    switch (status) {
-      case 'connecting':
-        statusEl.classList.add('connecting');
-        statusEl.textContent = `Connecting ${this.getModeLabel()}...`;
-        this.updateInteractionState('connecting');
-        break;
-      case 'connected':
-        statusEl.classList.add('connected');
-        statusEl.textContent = `${this.getModeLabel(this.connectedMode)} connected`;
-        break;
-      case 'error':
-        statusEl.classList.add('error');
-        statusEl.textContent = message || 'Error';
-        this.updateInteractionState('error', message || '');
-        break;
-      default:
-        statusEl.textContent = '';
-    }
-
-    updateTunnelStatusUI();
-  }
-
-  /**
-   * Prompt for credentials using a simple dialog
-   */
   async promptCredentials() {
-    // Check for saved credentials first
     const saved = await this.loadCredentials();
 
     return new Promise((resolve) => {
-      // Create a simple credential dialog
       const dialog = document.createElement('div');
       dialog.className = 'terminal-credential-dialog';
       dialog.innerHTML = `
@@ -554,114 +757,15 @@ class TerminalManager {
             </label>
           </div>
           <div class="credential-buttons">
-            <button id="ssh-cancel" class="btn-cancel">Cancel</button>
-            <button id="ssh-connect" class="btn-connect">Connect</button>
+            <button id="ssh-cancel" class="btn-cancel" type="button">Cancel</button>
+            <button id="ssh-connect" class="btn-connect" type="button">Connect</button>
           </div>
           <p class="credential-hint">Make sure sshd is running on your phone (run "sshd" in Termux)</p>
         </div>
       `;
 
-      // Add styles
       const style = document.createElement('style');
-      style.textContent = `
-        .terminal-credential-dialog {
-          position: fixed;
-          top: 0;
-          left: 0;
-          right: 0;
-          bottom: 0;
-          background: rgba(0,0,0,0.5);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          z-index: 3000;
-        }
-        .terminal-credential-content {
-          background: #fff;
-          padding: 24px;
-          border-radius: 8px;
-          min-width: 320px;
-          box-shadow: 0 4px 16px rgba(0,0,0,0.2);
-        }
-        .terminal-credential-content h3 {
-          margin: 0 0 8px;
-          font-size: 16px;
-        }
-        .terminal-credential-content p {
-          margin: 0 0 16px;
-          color: #666;
-          font-size: 13px;
-        }
-        .credential-field {
-          margin-bottom: 12px;
-        }
-        .credential-field label {
-          display: block;
-          font-size: 12px;
-          color: #666;
-          margin-bottom: 4px;
-        }
-        .credential-field input {
-          width: 100%;
-          padding: 8px 12px;
-          border: 1px solid #ddd;
-          border-radius: 4px;
-          font-size: 14px;
-        }
-        .credential-field input:focus {
-          outline: none;
-          border-color: #1a73e8;
-        }
-        .credential-buttons {
-          display: flex;
-          justify-content: flex-end;
-          gap: 8px;
-          margin-top: 16px;
-        }
-        .credential-buttons button {
-          padding: 8px 16px;
-          border-radius: 4px;
-          font-size: 14px;
-          cursor: pointer;
-        }
-        .btn-cancel {
-          background: #fff;
-          border: 1px solid #ddd;
-          color: #666;
-        }
-        .btn-cancel:hover {
-          background: #f5f5f5;
-        }
-        .btn-connect {
-          background: #1a73e8;
-          border: none;
-          color: #fff;
-        }
-        .btn-connect:hover {
-          background: #1557b0;
-        }
-        .credential-hint {
-          margin-top: 12px;
-          font-size: 11px;
-          color: #888;
-        }
-        .credential-checkbox {
-          margin-bottom: 12px;
-        }
-        .credential-checkbox label {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          font-size: 13px;
-          color: #666;
-          cursor: pointer;
-        }
-        .credential-checkbox input[type="checkbox"] {
-          width: 16px;
-          height: 16px;
-          cursor: pointer;
-        }
-      `;
+      style.textContent = TERMINAL_DIALOG_CSS;
       document.head.appendChild(style);
       document.body.appendChild(dialog);
 
@@ -672,8 +776,8 @@ class TerminalManager {
       const connectBtn = document.getElementById('ssh-connect');
 
       const cleanup = () => {
-        document.body.removeChild(dialog);
-        document.head.removeChild(style);
+        dialog.remove();
+        style.remove();
       };
 
       cancelBtn.onclick = () => {
@@ -684,268 +788,67 @@ class TerminalManager {
       connectBtn.onclick = async () => {
         const username = usernameInput.value.trim();
         const password = passwordInput.value;
-        const remember = rememberCheckbox.checked;
-
-        // Save or clear credentials based on checkbox
-        if (remember) {
+        if (rememberCheckbox.checked) {
           await this.saveCredentials(username, password);
         } else {
           await this.clearCredentials();
         }
-
         cleanup();
-        resolve({ username, password, remember });
+        resolve({ username, password });
       };
 
-      // Handle Enter key
       passwordInput.onkeypress = (e) => {
-        if (e.key === 'Enter') {
-          connectBtn.click();
-        }
+        if (e.key === 'Enter') connectBtn.click();
       };
-
-      // Focus username input
       usernameInput.focus();
     });
   }
 
-  async setMode(mode) {
-    const nextMode = this.normalizeMode(mode);
-    if (this.mode === nextMode && (!this.connected || this.connectedMode === nextMode)) {
-      this.updateModeUI();
-      return;
-    }
-
-    this.mode = nextMode;
-    this.saveMode(nextMode);
-    this.updateModeUI();
-
-    if (!elements.terminalPanel.classList.contains('hidden')) {
-      await this.connect(nextMode);
-    }
-  }
-
-  writeBanner(mode) {
-    const title = this.getModeTitle(mode);
-    this.resetAdbFlowState();
-    this.terminal.clear();
-    this.terminal.write(`\x1b[36m=== ${title} ===\x1b[0m\r\n`);
-    if (mode === 'adb') {
-      this.terminal.write('\x1b[90mDirect interactive shell over adb.\x1b[0m\r\n');
-      this.terminal.write('\x1b[90mBlue ">" means ready for input. Status strip shows typing, running and output.\x1b[0m\r\n\r\n');
-    } else {
-      this.terminal.write('\x1b[90mTermux SSH session over the adb tunnel.\x1b[0m\r\n');
-      this.terminal.write('\x1b[90mFollow the remote shell prompt shown by the device once connected.\x1b[0m\r\n\r\n');
-    }
-  }
-
-  /**
-   * Connect to the selected terminal mode
-   */
-  async connect(mode = this.mode) {
-    await this.init();
-    this.mode = this.normalizeMode(mode);
-    this.saveMode(this.mode);
-    this.updateModeUI();
-
-    if (this.connected && this.connectedMode === this.mode) {
-      this.updateStatus('connected');
-      this.fit();
-      this.focusTerminal();
-      return true;
-    }
-
-    if (this.connected) {
-      await this.disconnect({ silent: true });
-    }
-
-    this.connecting = true;
-    this.connected = false;
-    this.connectedMode = null;
-    this.writeBanner(this.mode);
-    this.updateStatus('connecting');
-    state.terminalLastError = '';
-
-    if (this.mode === 'adb') {
-      return this.connectAdb();
-    }
-
-    return this.connectSshMode();
-  }
-
-  /**
-   * Connect to SSH using the selected tunnel settings
-   */
-  async connectSshMode() {
-    console.log('[Terminal] Starting SSH connection process');
-    this.updateInteractionState('credentials');
-    this.terminal.write('\x1b[90mStep 1/3: Waiting for SSH credentials...\x1b[0m\r\n');
-    const credentials = await this.promptCredentials();
-
-    if (!credentials || !credentials.username || !credentials.password) {
-      this.connecting = false;
-      this.terminal.write('\r\n\x1b[33mConnection cancelled by user.\x1b[0m\r\n');
-      this.updateStatus('error', 'Cancelled');
-      return false;
-    }
-
-    state.terminalLastError = '';
-
+  // ---- geometry / focus ----
+  fitActive() {
+    const session = this.active;
+    if (!session) return;
     try {
-      const sshLocalPort = parseInt(state.config.sshPort, 10) || 8022;
-      const sshRemotePort = parseInt(state.config.sshRemotePort, 10) || 8022;
-
-      this.terminal.write('\x1b[90mStep 2/3: Forwarding the SSH port through adb...\x1b[0m\r\n');
-      this.terminal.write(`\x1b[90mStep 3/3: Connecting to sshd on ${sshLocalPort} -> ${sshRemotePort}...\x1b[0m\r\n`);
-
-      const startTime = Date.now();
-      await window.electronAPI.terminalConnect({
-        mode: 'ssh',
-        username: credentials.username,
-        password: credentials.password,
-        localPort: sshLocalPort,
-        remotePort: sshRemotePort
-      });
-
-      const elapsed = Date.now() - startTime;
-      this.connected = true;
-      this.connecting = false;
-      this.connectedMode = 'ssh';
-      this.updateModeUI();
-      this.updateStatus('connected');
-      this.updateInteractionState('ready');
-      this.terminal.write(`\r\n\x1b[32mSSH connected in ${elapsed}ms.\x1b[0m\r\n\r\n`);
-      this.fit();
-      this.focusTerminal();
-      return true;
-    } catch (err) {
-      this.connecting = false;
-      state.terminalLastError = err.message;
-      console.error('[Terminal] SSH connection failed:', err);
-      this.terminal.write('\r\n\x1b[31mSSH connection failed.\x1b[0m\r\n');
-      this.terminal.write(`\x1b[31mError: ${err.message}\x1b[0m\r\n`);
-      this.terminal.write('\r\n\x1b[33mTroubleshooting tips:\x1b[0m\r\n');
-      this.terminal.write('\x1b[33m1. Make sure sshd is running in Termux (run: sshd)\x1b[0m\r\n');
-      this.terminal.write('\x1b[33m2. Check username with: whoami\x1b[0m\r\n');
-      this.terminal.write('\x1b[33m3. Reset password with: passwd\x1b[0m\r\n');
-      this.terminal.write('\x1b[33m4. Verify the phone is still connected over adb\x1b[0m\r\n');
-      this.updateStatus('error', 'Failed');
-      return false;
+      session.fitAddon.fit();
+      // Force a full repaint: a terminal that was display:none may have stale rows.
+      session.terminal.refresh(0, session.terminal.rows - 1);
+    } catch (e) {
+      console.warn('Failed to fit terminal:', e);
     }
   }
 
-  /**
-   * Connect to adb shell
-   */
-  async connectAdb() {
-    console.log('[Terminal] Starting adb shell connection process');
-    this.terminal.write('\x1b[90mStep 1/1: Opening interactive adb shell...\x1b[0m\r\n');
-
+  focusActive() {
+    const session = this.active;
+    if (!session) return;
     try {
-      const startTime = Date.now();
-      await window.electronAPI.terminalConnect({ mode: 'adb' });
-      const elapsed = Date.now() - startTime;
-
-      this.connected = true;
-      this.connecting = false;
-      this.connectedMode = 'adb';
-      this.updateModeUI();
-      this.updateStatus('connected');
-      this.terminal.write(`\r\n\x1b[32mADB shell connected in ${elapsed}ms.\x1b[0m\r\n\r\n`);
-      this.renderAdbPrompt();
-      this.fit();
-      this.focusTerminal();
-      return true;
-    } catch (err) {
-      this.connecting = false;
-      state.terminalLastError = err.message;
-      console.error('[Terminal] ADB shell failed:', err);
-      this.terminal.write('\r\n\x1b[31mADB shell failed to start.\x1b[0m\r\n');
-      this.terminal.write(`\x1b[31mError: ${err.message}\x1b[0m\r\n`);
-      this.terminal.write('\r\n\x1b[33mTroubleshooting tips:\x1b[0m\r\n');
-      this.terminal.write('\x1b[33m1. Confirm the phone is visible to adb\x1b[0m\r\n');
-      this.terminal.write('\x1b[33m2. Reconnect USB if the shell exits immediately\x1b[0m\r\n');
-      this.terminal.write('\x1b[33m3. Retry after the adb connection becomes stable\x1b[0m\r\n');
-      this.updateStatus('error', 'Failed');
-      return false;
-    }
-  }
-
-  /**
-   * Disconnect from the current terminal backend
-   */
-  async disconnect(options = {}) {
-    const { silent = false } = options;
-    if (!this.connected && !this.connecting) return;
-
-    try {
-      await window.electronAPI.terminalDisconnect();
-    } catch (err) {
-      console.warn('Disconnect error:', err);
-    }
-
-    this.connected = false;
-    this.connecting = false;
-    this.connectedMode = null;
-    this.resetAdbFlowState();
-    state.terminalLastError = '';
-    this.updateStatus('disconnected');
-    this.updateInteractionState('disconnected');
-    if (this.terminal && !silent) {
-      this.terminal.write('\r\n\x1b[33mDisconnected.\x1b[0m\r\n');
-    }
-  }
-
-  /**
-   * Show terminal panel
-   */
-  async show() {
-    elements.terminalPanel.classList.remove('hidden');
-    elements.terminalResizeHandle.classList.remove('hidden');
-    elements.btnTerminal.classList.add('active');
-    // Add class to main-content for Chrome DevTools-like split view
-    document.querySelector('.main-content').classList.add('terminal-open');
-
-    // Fit terminal after showing
-    setTimeout(() => {
-      this.fit();
-      this.focusTerminal();
-    }, 100);
-
-    // Resize webviews to fit the split layout
-    setTimeout(() => resizeWebviewsToContainer(), 50);
-
-    // Auto-connect if not connected
-    if (!this.connected || this.connectedMode !== this.mode) {
-      await this.connect(this.mode);
-    }
-  }
-
-  /**
-   * Hide terminal panel
-   */
-  hide() {
-    elements.terminalPanel.classList.add('hidden');
-    elements.terminalResizeHandle.classList.add('hidden');
-    elements.btnTerminal.classList.remove('active');
-    // Remove class from main-content
-    document.querySelector('.main-content').classList.remove('terminal-open');
-
-    // Resize webviews to expand back to fullscreen
-    setTimeout(() => resizeWebviewsToContainer(), 50);
-  }
-
-  /**
-   * Toggle terminal panel
-   */
-  async toggle() {
-    if (elements.terminalPanel.classList.contains('hidden')) {
-      await this.show();
-    } else {
-      this.hide();
+      session.terminal.focus();
+    } catch (e) {
+      console.warn('Failed to focus terminal:', e);
     }
   }
 }
+
+// Styles for the credential dialog (injected only while it is open)
+const TERMINAL_DIALOG_CSS = `
+  .terminal-credential-dialog { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 3000; }
+  .terminal-credential-content { background: #fff; padding: 24px; border-radius: 8px; min-width: 320px; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }
+  .terminal-credential-content h3 { margin: 0 0 8px; font-size: 16px; }
+  .terminal-credential-content p { margin: 0 0 16px; color: #666; font-size: 13px; }
+  .credential-field { margin-bottom: 12px; }
+  .credential-field label { display: block; font-size: 12px; color: #666; margin-bottom: 4px; }
+  .credential-field input { width: 100%; padding: 8px 12px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; }
+  .credential-field input:focus { outline: none; border-color: #1a73e8; }
+  .credential-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .credential-buttons button { padding: 8px 16px; border-radius: 4px; font-size: 14px; cursor: pointer; }
+  .btn-cancel { background: #fff; border: 1px solid #ddd; color: #666; }
+  .btn-cancel:hover { background: #f5f5f5; }
+  .btn-connect { background: #1a73e8; border: none; color: #fff; }
+  .btn-connect:hover { background: #1557b0; }
+  .credential-hint { margin-top: 12px; font-size: 11px; color: #888; }
+  .credential-checkbox { margin-bottom: 12px; }
+  .credential-checkbox label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #666; cursor: pointer; }
+  .credential-checkbox input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; }
+`;
 
 // Resize all visible webviews to match the current browser container dimensions
 function resizeWebviewsToContainer() {
@@ -1017,10 +920,8 @@ function setupTerminalResize() {
     panel.style.setProperty('max-width', newWidth + 'px', 'important');
     panel.style.setProperty('flex-shrink', '0', 'important');
 
-    // Trigger terminal fit
-    if (terminalManager.terminal) {
-      terminalManager.fit();
-    }
+    // Trigger terminal fit (the visible session only)
+    terminalPanel.fitActive();
 
     // Keep webviews sized to the shrinking browser container during drag
     resizeWebviewsToContainer();
@@ -1850,7 +1751,7 @@ function isTerminalInteractionActive() {
     return false;
   }
 
-  return !!(terminalManager && (terminalManager.connected || terminalManager.connecting));
+  return !!(terminalPanel && terminalPanel.isOpen && terminalPanel.hasLiveSession());
 }
 
 // Tab manager instance
@@ -1860,8 +1761,8 @@ window.tabManager = tabManager; // Expose for testing
 // URL history instance
 const urlHistory = new URLHistory();
 
-// Terminal manager instance
-const terminalManager = new TerminalManager();
+// Terminal panel instance
+const terminalPanel = new TerminalPanel();
 
 // Autocomplete state
 let selectedSuggestionIndex = -1;
@@ -2048,7 +1949,7 @@ function buildTunnelSnapshot() {
   const sshPort = state.config.sshPort || 8022;
   const sshRemotePort = state.config.sshRemotePort || 8022;
   const proxyType = (state.config.proxyType || 'http').toUpperCase();
-  const terminalMode = terminalManager && terminalManager.mode === 'ssh' ? 'ssh' : 'adb';
+  const terminalMode = terminalPanel && terminalPanel.mode === 'ssh' ? 'ssh' : 'adb';
   // Only a probe can declare the phone's proxy dead; right after a (re)connect
   // proxyReason is null and the tunnel shows Online until the next probe.
   const proxyDown = !!state.proxyReason;
@@ -2205,10 +2106,10 @@ function setupEventListeners() {
   elements.btnSaveSettings.addEventListener('click', saveSettings);
 
   // Terminal
-  elements.btnTerminal.addEventListener('click', () => terminalManager.toggle());
-  elements.btnCloseTerminal.addEventListener('click', () => terminalManager.hide());
-  elements.btnTerminalModeAdb.addEventListener('click', () => terminalManager.setMode('adb'));
-  elements.btnTerminalModeSsh.addEventListener('click', () => terminalManager.setMode('ssh'));
+  elements.btnTerminal.addEventListener('click', () => terminalPanel.toggle());
+  elements.btnCloseTerminal.addEventListener('click', () => terminalPanel.hide());
+  elements.btnTerminalAddAdb.addEventListener('click', () => terminalPanel.create('adb'));
+  elements.btnTerminalAddSsh.addEventListener('click', () => terminalPanel.create('ssh'));
 
   // Listen for device changes
   window.electronAPI.onDeviceChanged((devices) => {

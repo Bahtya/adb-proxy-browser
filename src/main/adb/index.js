@@ -102,6 +102,10 @@ class AdbManager {
       || this.getFirstDevice();
   }
 
+  getAdbPath() {
+    return this.deviceManager.getAdbPath() || 'adb';
+  }
+
   /**
    * Create port forward
    */

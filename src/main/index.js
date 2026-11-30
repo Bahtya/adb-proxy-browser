@@ -7,13 +7,14 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 // adbkit (and its usb/libusb native addon, slow to load on Windows) is required
-// lazily inside DeviceManager.init(); ssh2 likewise inside connectSsh(). Requiring
+// lazily inside DeviceManager.init(); ssh2 likewise inside TerminalManager._openSsh(). Requiring
 // either here would put their native deps on the startup path before the window shows.
 const { getAdbManager } = require('./adb');
 const { probeTunnel } = require('./tunnel-probe');
 const TrayManager = require('./tray');
 const { logFile, getLogPath, openLogFolder, clearLogs } = require('./logger');
 const ClipboardManager = require('./clipboard');
+const TerminalManager = require('./terminal');
 const { createConfigStore, sanitize } = require('./config-store');
 
 // Chromium's own file logging: every console.log/error from the main process lands
@@ -244,346 +245,6 @@ class ConnectionManager {
   getConfig() {
     return { ...this.config };
   }
-}
-
-// The usual ssh2 failures, in user terms
-function sshErrorMessage(err) {
-  const message = err.message || '';
-  if (message.includes('ECONNREFUSED')) return 'Connection refused. Make sure sshd is running in Termux (run: sshd)';
-  if (message.includes('ETIMEDOUT') || message.includes('Timed out')) return 'Connection timed out. Check that sshd is running in Termux (port 8022)';
-  if (message.includes('Authentication')) return 'Authentication failed. Check username and password';
-  if (message.includes('Host key')) return 'Host key verification failed';
-  return message;
-}
-
-// Terminal Manager - SSH or ADB shell connection to phone
-class TerminalManager {
-  constructor(adbManager) {
-    this.adbManager = adbManager;
-    this.sshConnection = null;
-    this.sshStream = null;
-    this.adbProcess = null;
-    this.sshLocalPort = 8022;
-    this.connected = false;
-    this.mode = 'adb';
-  }
-
-  /**
-   * Connect to terminal backend
-   */
-  async connect(options = {}) {
-    const mode = options.mode === 'ssh' ? 'ssh' : 'adb';
-    console.log('[Terminal] connect() called with options:', { ...options, password: '***' });
-
-    if (this.connected) {
-      console.log('[Terminal] Already connected, disconnecting first');
-      await this.disconnect();
-    }
-
-    this.mode = mode;
-    if (mode === 'adb') {
-      return this.connectAdbShell(options);
-    }
-    return this.connectSsh(options);
-  }
-
-  _sendTerminalData(data) {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('terminal:data', data);
-    }
-  }
-
-  _sendTerminalClose(reason, mode) {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('terminal:close', { reason, mode });
-    }
-  }
-
-  _createBufferedSender(mode) {
-    let dataBuffer = '';
-    let dataFlushTimeout = null;
-
-    const flushData = () => {
-      if (dataBuffer) {
-        this._sendTerminalData(dataBuffer);
-        dataBuffer = '';
-      }
-      dataFlushTimeout = null;
-    };
-
-    return {
-      push: (data) => {
-        dataBuffer += data.toString('utf8');
-        if (!dataFlushTimeout) {
-          dataFlushTimeout = setTimeout(flushData, 16);
-        }
-      },
-      flush: () => {
-        if (dataFlushTimeout) {
-          clearTimeout(dataFlushTimeout);
-        }
-        flushData();
-      },
-      close: (reason) => {
-        if (dataFlushTimeout) {
-          clearTimeout(dataFlushTimeout);
-        }
-        flushData();
-        this.connected = false;
-        if (mode === 'ssh') {
-          this.sshStream = null;
-        }
-        this._sendTerminalClose(reason, mode);
-      }
-    };
-  }
-
-  _requireDevice() {
-    const device = this.adbManager.getDevice();
-    if (!device) {
-      throw new Error('No device connected. Please connect your phone and try again.');
-    }
-    return device;
-  }
-
-  /**
-   * Connect to Termux via SSH (through an adb forward)
-   */
-  async connectSsh(options = {}) {
-    const { username, password, localPort = 8022 } = options;
-    const remotePort = options.remotePort || 8022; // Termux sshd default
-    const device = this._requireDevice();
-    const { Client: SSH2Client } = require('ssh2');
-
-    this.sshLocalPort = localPort;
-    try {
-      await this.adbManager.forward(localPort, remotePort, device.id);
-    } catch (err) {
-      throw new Error(`Failed to create ADB port forward: ${err.message}`);
-    }
-
-    // ssh2 reports a closed phone port itself (adb accepts locally, then resets), so
-    // no separate TCP pre-test is needed; readyTimeout bounds a silent one.
-    return new Promise((resolve, reject) => {
-      const conn = new SSH2Client();
-      let settled = false;
-      const fail = (err) => {
-        if (settled) return;
-        settled = true;
-        conn.end();
-        // A forward without a session is just a leaked port on the adb server.
-        this.adbManager.removeForward(localPort, device.id).catch(() => {});
-        reject(err);
-      };
-
-      conn.on('ready', () => {
-        conn.shell({ term: 'xterm-256color', cols: 80, rows: 24 }, (err, stream) => {
-          if (err) {
-            fail(new Error(`Failed to create shell: ${err.message}`));
-            return;
-          }
-          this.sshStream = stream;
-          this.connected = true;
-          this.mode = 'ssh';
-          const sender = this._createBufferedSender('ssh');
-          stream.on('data', (data) => sender.push(data));
-          stream.stderr.on('data', (data) => console.log('[Terminal] STDERR:', data.toString()));
-          stream.on('close', () => {
-            console.log('[Terminal] SSH stream closed');
-            sender.close('SSH stream closed');
-            conn.end();
-          });
-          settled = true;
-          console.log('[Terminal] SSH shell ready');
-          resolve({ success: true });
-        });
-      });
-
-      conn.on('keyboard-interactive', (name, instructions, lang, prompts, finish) => {
-        finish(prompts.map(() => password));
-      });
-
-      conn.on('error', (err) => {
-        this.connected = false;
-        fail(new Error(sshErrorMessage(err)));
-      });
-
-      conn.on('close', () => {
-        this.connected = false;
-        this.sshStream = null;
-        this.sshConnection = null;
-        // Closed before the shell was up (e.g. disconnect() during the handshake):
-        // the pending connect must not hang forever. No-op once settled.
-        fail(new Error('Connection closed'));
-      });
-
-      this.sshConnection = conn; // so disconnect() can end a handshake that is still pending
-      conn.connect({ host: '127.0.0.1', port: localPort, username, password, tryKeyboard: true, readyTimeout: 15000 });
-    });
-  }
-
-  /**
-   * Connect to phone shell via adb shell
-   */
-  async connectAdbShell() {
-    const device = this._requireDevice();
-    const adbPath = this.adbManager.deviceManager && this.adbManager.deviceManager.getAdbPath
-      ? this.adbManager.deviceManager.getAdbPath()
-      : 'adb';
-
-    console.log(`[Terminal] Starting adb shell with: ${adbPath} -s ${device.id} shell`);
-
-    return new Promise((resolve, reject) => {
-      const proc = spawn(adbPath, ['-s', device.id, 'shell'], {
-        stdio: ['pipe', 'pipe', 'pipe']
-      });
-
-      let resolved = false;
-      const bufferedSender = this._createBufferedSender('adb');
-
-      proc.stdout.on('data', (data) => {
-        bufferedSender.push(data);
-      });
-
-      proc.stderr.on('data', (data) => {
-        bufferedSender.push(data);
-      });
-
-      proc.on('spawn', () => {
-        this.adbProcess = proc;
-        this.connected = true;
-        this.mode = 'adb';
-        console.log('[Terminal] ADB shell started');
-        if (!resolved) {
-          resolved = true;
-          resolve({ success: true, mode: 'adb' });
-        }
-      });
-
-      proc.on('error', (err) => {
-        console.error('[Terminal] ADB shell error:', err.message);
-        this.connected = false;
-        if (this.adbProcess === proc) {
-          this.adbProcess = null;
-        }
-        if (!resolved) {
-          resolved = true;
-          reject(new Error(`Failed to start adb shell: ${err.message}`));
-          return;
-        }
-        this._sendTerminalClose(`ADB shell error: ${err.message}`, 'adb');
-      });
-
-      proc.on('close', (code, signal) => {
-        console.log('[Terminal] ADB shell closed:', { code, signal });
-        if (this.adbProcess === proc) {
-          this.adbProcess = null;
-        }
-        const reason = signal
-          ? `ADB shell closed by signal ${signal}`
-          : `ADB shell exited${typeof code === 'number' ? ` (${code})` : ''}`;
-
-        if (!resolved) {
-          resolved = true;
-          reject(new Error(reason));
-          return;
-        }
-
-        bufferedSender.close(reason);
-      });
-    });
-  }
-
-  /**
-   * Write data to current terminal stream
-   */
-  async write(data) {
-    if (!this.connected) {
-      throw new Error('Not connected');
-    }
-
-    if (this.mode === 'adb' && this.adbProcess && this.adbProcess.stdin) {
-      // xterm sends Enter as '\r', but piped `adb shell` on Windows expects '\n'.
-      const normalized = typeof data === 'string'
-        ? data.replace(/\r(?!\n)/g, '\n')
-        : data;
-      this.adbProcess.stdin.write(normalized);
-      return true;
-    }
-
-    if (!this.sshStream) {
-      throw new Error('SSH stream not available');
-    }
-
-    this.sshStream.write(data);
-    return true;
-  }
-
-  /**
-   * Resize terminal
-   */
-  async resize(cols, rows) {
-    if (!this.connected) {
-      return false;
-    }
-
-    if (this.mode === 'adb') {
-      return false;
-    }
-
-    if (!this.sshStream) {
-      return false;
-    }
-
-    if (this.sshStream.setWindow) {
-      this.sshStream.setWindow(rows, cols, 480, 640);
-    }
-    return true;
-  }
-
-  /**
-   * Disconnect current terminal session
-   */
-  async disconnect() {
-    if (this.adbProcess) {
-      const proc = this.adbProcess;
-      this.adbProcess = null;
-      try {
-        if (proc.stdin && !proc.stdin.destroyed) {
-          proc.stdin.end();
-        }
-      } catch (err) {
-        console.warn('[Terminal] Failed to close adb shell stdin:', err.message);
-      }
-      try {
-        proc.kill();
-      } catch (err) {
-        console.warn('[Terminal] Failed to kill adb shell:', err.message);
-      }
-    }
-
-    if (this.sshStream) {
-      this.sshStream.close();
-      this.sshStream = null;
-    }
-
-    if (this.sshConnection) {
-      this.sshConnection.end();
-      this.sshConnection = null;
-    }
-
-    // Remove ADB forward
-    try {
-      await this.adbManager.removeForward(this.sshLocalPort);
-    } catch (err) {
-      console.error('[Terminal] Failed to remove SSH forward:', err.message);
-    }
-
-    this.connected = false;
-    console.log('[Terminal] Disconnected');
-    return true;
-  }
-
 }
 
 // Main application
@@ -921,58 +582,24 @@ function setupIpc() {
     return { connected: connectionManager.connected, ...probe, devices };
   });
 
-  // Terminal: Connect
-  ipcMain.handle('terminal:connect', async (event, options) => {
+  // Terminal sessions (see terminal.js)
+  ipcMain.handle('terminal:create', async (event, options) => {
     if (!terminalManager) {
       throw new Error('Terminal not initialized yet. Please wait.');
     }
     try {
-      const mode = options && options.mode === 'ssh' ? 'ssh' : 'adb';
-      // The renderer collects credentials first (promptCredentials, safeStorage-backed).
-      if (mode === 'ssh' && (!options.username || !options.password)) {
-        throw new Error('SSH credentials required');
-      }
-      return await terminalManager.connect({ ...options, mode });
+      return { id: await terminalManager.create(options || {}) };
     } catch (err) {
-      console.error('[IPC] Terminal connect error:', err.message);
+      console.error('[IPC] Terminal create error:', err.message);
       throw err;
     }
   });
 
-  // Terminal: Write
-  ipcMain.handle('terminal:write', async (event, data) => {
-    if (!terminalManager) {
-      throw new Error('Terminal not initialized');
-    }
-    try {
-      return await terminalManager.write(data);
-    } catch (err) {
-      console.error('[IPC] Terminal write error:', err.message);
-      throw err;
-    }
-  });
+  ipcMain.handle('terminal:write', (event, id, data) => terminalManager.write(id, data));
 
-  // Terminal: Resize
-  ipcMain.handle('terminal:resize', async (event, cols, rows) => {
-    if (!terminalManager) return false;
-    try {
-      return await terminalManager.resize(cols, rows);
-    } catch (err) {
-      console.error('[IPC] Terminal resize error:', err.message);
-      throw err;
-    }
-  });
+  ipcMain.handle('terminal:resize', (event, id, cols, rows) => terminalManager.resize(id, cols, rows));
 
-  // Terminal: Disconnect
-  ipcMain.handle('terminal:disconnect', async () => {
-    if (!terminalManager) return true;
-    try {
-      return await terminalManager.disconnect();
-    } catch (err) {
-      console.error('[IPC] Terminal disconnect error:', err.message);
-      throw err;
-    }
-  });
+  ipcMain.handle('terminal:close', (event, id) => terminalManager.close(id));
 
   // Log: Get log path
   ipcMain.handle('log:getPath', () => getLogPath());
@@ -1106,6 +733,11 @@ app.whenReady().then(async () => {
   });
 
   terminalManager = new TerminalManager(connectionManager.adbManager);
+  const sendToRenderer = (channel, payload) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+  };
+  terminalManager.on('data', (id, data) => sendToRenderer('terminal:data', { id, data }));
+  terminalManager.on('close', (info) => sendToRenderer('terminal:close', info));
   perf.mark('TerminalManager created');
 
   clipboardManager = new ClipboardManager(connectionManager.adbManager);
@@ -1198,10 +830,10 @@ app.on('before-quit', async (event) => {
   if (clipboardManager) {
     clipboardManager.destroy();
   }
-  if (connectionManager) {
+  if (connectionManager && terminalManager) {
     try {
       await Promise.race([
-        connectionManager.disconnect(),
+        Promise.all([connectionManager.disconnect(), terminalManager.closeAll()]),
         new Promise((resolve) => setTimeout(resolve, 3000).unref())
       ]);
     } catch (err) {

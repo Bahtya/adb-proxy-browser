@@ -67,9 +67,9 @@
 - Local port (`127.0.0.1:7890`) usable by any other app; env-var commands in Settings
 
 ### 💻 Terminal Access
+- Multiple sessions in tabs (ADB shell or SSH to Termux), kept alive while you switch
 - Built-in SSH to Termux
 - xterm.js powered terminal
-- Direct phone shell access
 
 </td>
 </tr>
