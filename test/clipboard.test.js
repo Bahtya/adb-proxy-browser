@@ -74,7 +74,7 @@ async function unsupportedPhoneSaysSo() {
   await idle(cm);
   pc.text = 'something new';
   await cm._poll();
-  assert.ok(/Android 12\+/.test(cm.status.error), 'the reason is in status.error: ' + cm.status.error);
+  assert.ok(/Android 10\+/.test(cm.status.error), 'the reason is in status.error: ' + cm.status.error);
   assert.strictEqual(cm.status.pushes, 0);
   assert.strictEqual(await cm.getPhoneClipboard(), '');
   assert.strictEqual(cm.getStatus().error, cm.status.error);

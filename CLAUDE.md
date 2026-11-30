@@ -69,5 +69,5 @@ Browser -> adb forward (local 7890) -> Phone Proxy (remote 7890) -> Internet
 ## Tech Stack
 
 - Electron 28
-- adbkit (device tracking only), usb (adbkit's libusb binding). Clipboard sync does NOT use adbkit: it shells out `cmd clipboard get/set-text` through the adb binary (Android 12+), so it works even where adbkit's native addon fails to load
+- adbkit (device tracking only), usb (adbkit's libusb binding). Clipboard sync does NOT use adbkit: it shells out `cmd clipboard get/set-text` through the adb binary (Android 10+, support varies by build), so it works even where adbkit's native addon fails to load
 - adb binary via `child_process` (server start, forward, device list)

@@ -1804,6 +1804,7 @@ let state = {
   mcp: { enabled: false, listening: false, url: null, error: null }, // the app's MCP server
   clipboard: { enabled: false, error: null, lastPushAt: null, lastPullAt: null, pushes: 0, pulls: 0 }, // clipboard sync state
   socksAlive: null, // the SOCKS5 channel of the last probe (null: no dual channel)
+  socksError: null, // why the SOCKS5 channel could not be set up, when it could not
   autoConnecting: false,
   probeInFlight: false,
   probePhase: 'idle',
@@ -2091,9 +2092,9 @@ function buildTunnelSnapshot() {
   const sshRemotePort = state.config.sshRemotePort || 8022;
   const proxyType = (state.config.proxyType || 'http').toUpperCase();
   const socksLocalPort = state.config.socksPort ? (localPort < 65535 ? localPort + 1 : localPort - 1) : null;
-  const socksRoute = state.config.socksPort
-    ? `127.0.0.1:${socksLocalPort} -> phone:${state.config.socksPort} (SOCKS5)${state.socksAlive === false ? ' — down' : ''}`
-    : '';
+  const socksRoute = !state.config.socksPort ? ''
+    : state.socksError ? `not available: ${state.socksError}`
+    : `127.0.0.1:${socksLocalPort} -> phone:${state.config.socksPort} (SOCKS5)${state.socksAlive === false ? ' — down' : ''}`;
   const terminalMode = terminalPanel && terminalPanel.mode === 'ssh' ? 'ssh' : 'adb';
   // Only a probe can declare the phone's proxy dead; right after a (re)connect
   // proxyReason is null and the tunnel shows Online until the next probe.
@@ -2289,6 +2290,7 @@ function setupEventListeners() {
   window.electronAPI.onStatusChanged((status) => {
     state.connected = status.connected;
     state.tunnelAlive = status.connected;
+    state.socksError = status.socksError || null;
     // A connect from the tray menu does not go through autoConnect(); record what
     // main says is live so a later port change knows the tunnel has to be rebuilt.
     if (status.connected && !state.activeTunnelConfig) {

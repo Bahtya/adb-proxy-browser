@@ -74,6 +74,7 @@ class ConnectionManager {
     // Port that is actually forwarded; config.localPort may change while connected.
     this.activeLocalPort = null;
     this.activeSocksLocalPort = null;
+    this.socksError = null;
     this.connectCount = 0;
     this.connectedAt = null;
     // In-flight forward removal, so connect() can wait for a teardown that is still
@@ -147,15 +148,19 @@ class ConnectionManager {
       device.id
     );
     this.activeSocksLocalPort = null;
+    this.socksError = null;
     if (this.config.socksPort) {
       const socksLocalPort = this.socksLocalPort();
       try {
         await this.adbManager.forward(socksLocalPort, this.config.socksPort, device.id);
+        this.activeSocksLocalPort = socksLocalPort;
       } catch (err) {
-        await this.adbManager.removeForward(this.config.localPort, device.id).catch(() => {});
-        throw new Error(`SOCKS5 channel failed: ${err.message}`);
+        // The optional channel must not take the tunnel down with it (its local port
+        // may simply be in use): the main channel carries everything until the next
+        // reconnect, and the status says why.
+        this.socksError = err.message;
+        console.error(`[Connection] SOCKS5 channel not available (${err.message}); continuing on the main channel`);
       }
-      this.activeSocksLocalPort = socksLocalPort;
     }
 
     this.currentDevice = device;
@@ -242,7 +247,8 @@ class ConnectionManager {
       connected: this.connected,
       device: this.currentDevice,
       ...this.config,
-      socksLocalPort: this.config.socksPort ? this.socksLocalPort() : null,
+      socksLocalPort: this.activeSocksLocalPort,
+      socksError: this.socksError || null,
       proxyUrl: this.getProxyUrl(),
       proxyRules: this.getProxyRules(),
       connectCount: this.connectCount,
@@ -273,7 +279,7 @@ class ConnectionManager {
    */
   getProxyRules() {
     const main = this.getProxyUrl();
-    const fallback = this.config.socksPort ? `socks5://127.0.0.1:${this.socksLocalPort()}` : main;
+    const fallback = this.activeSocksLocalPort ? `socks5://127.0.0.1:${this.activeSocksLocalPort}` : main;
     return `http=${main};https=${main};socks=${fallback}`;
   }
 

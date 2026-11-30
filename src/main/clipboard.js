@@ -1,14 +1,16 @@
 // Clipboard sync between the PC and the phone, through the adb binary. It used to
 // go through adbkit, whose native usb addon does not load in every packaged build,
 // and without it both directions were silently dead; the adb binary is what
-// everything else already relies on. Android 12+ has `cmd clipboard`; an older
-// phone says so in status.error instead of quietly doing nothing.
+// everything else already relies on. `cmd clipboard` exists since Android 10 but
+// its support varies by build (Android 16 is reported broken); a phone without it
+// says so in status.error instead of quietly doing nothing. One that answers with
+// nothing (some Android 10 builds) cannot be told from an empty clipboard.
 const { EventEmitter } = require('events');
 const { spawn } = require('child_process');
 
 const POLL_MS = 2000;
 const CMD_TIMEOUT_MS = 5000;
-const UNSUPPORTED = 'the phone does not support "cmd clipboard" (Android 12+ needed)';
+const UNSUPPORTED = 'the phone does not support "cmd clipboard" (Android 10+; support varies by build)';
 
 class ClipboardManager extends EventEmitter {
   constructor(adbManager, clipboard) {
@@ -93,7 +95,7 @@ class ClipboardManager extends EventEmitter {
   }
 
   /**
-   * Read the phone's clipboard text (Android 12+: `cmd clipboard get-text`).
+   * Read the phone's clipboard text (`cmd clipboard get-text`).
    * '' when there is none, or when it cannot be read (status.error says why).
    */
   async getPhoneClipboard() {
@@ -111,7 +113,7 @@ class ClipboardManager extends EventEmitter {
   }
 
   /**
-   * Write text to the phone's clipboard (Android 12+: `cmd clipboard set-text`).
+   * Write text to the phone's clipboard (`cmd clipboard set-text`).
    */
   async setPhoneClipboard(text) {
     const escaped = text.replace(/'/g, "'\\''");
