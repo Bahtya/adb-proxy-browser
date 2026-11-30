@@ -1,33 +1,25 @@
-// PERF: Capture absolute process start time before any require() calls.
-// This timestamp lets us measure the true cost of native module loading
-// (adbkit -> usb/libusb) which happens synchronously during require() and
-// is NOT captured by the perf.start timer defined later in this file.
-const _procStart = process.hrtime.bigint();
+// PERF: process start time, captured before any require() so the perf marks below
+// measure the true cost of native module loading (adbkit -> usb/libusb).
 const _procStartMs = Date.now();
-console.log(`[StartupDiag] index.js first line reached: ${new Date(_procStartMs).toISOString()} (hrtime: ${_procStart})`);
 
-const { app, BrowserWindow, ipcMain, session, dialog, safeStorage } = require('electron');
-console.log(`[StartupDiag] +${Math.round(Number(process.hrtime.bigint() - _procStart) / 1e6)}ms after electron require`);
+const { app, BrowserWindow, ipcMain, dialog, safeStorage } = require('electron');
 const net = require('net');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
-// NOTE: adb/index.js and adb/device.js both do top-level require('adbkit') which
-// transitively loads the 'usb' native addon (libusb). On Windows this is the
-// primary cause of the 15-20 second startup delay. We now defer that require
-// to the first call of getAdbManager() via lazy loading in adb/index.js.
+// adbkit (and its usb/libusb native addon, slow to load on Windows) is required
+// lazily inside DeviceManager.init(), not here.
 const { getAdbManager } = require('./adb');
-console.log(`[StartupDiag] +${Math.round(Number(process.hrtime.bigint() - _procStart) / 1e6)}ms after adb require (includes adbkit+usb native addon load)`);
 const { probeTunnel } = require('./tunnel-probe');
 const TrayManager = require('./tray');
-// ssh2 also loads native crypto bindings - measure its cost separately
-const _ssh2Start = process.hrtime.bigint();
 const { Client: SSH2Client } = require('ssh2');
-console.log(`[StartupDiag] +${Math.round(Number(process.hrtime.bigint() - _procStart) / 1e6)}ms after ssh2 require (ssh2 alone: ${Math.round(Number(process.hrtime.bigint() - _ssh2Start) / 1e6)}ms)`);
-const { getLogger } = require('./logger');
-const log = getLogger();
+const { logFile, getLogPath, openLogFolder, clearLogs } = require('./logger');
 const ClipboardManager = require('./clipboard');
-console.log(`[StartupDiag] +${Math.round(Number(process.hrtime.bigint() - _procStart) / 1e6)}ms - all top-level requires complete, entering module body`);
+
+// Chromium's own file logging: every console.log/error from the main process lands
+// in <userData>/logs/app.log (truncated per launch). Must be set before app ready.
+app.commandLine.appendSwitch('enable-logging', 'file');
+app.commandLine.appendSwitch('log-file', logFile);
 
 // Remote debugging (DevTools/MCP) so UI issues can be inspected. Always on for
 // `npm start`; packaged builds opt in with ADB_PROXY_DEBUG_PORT=9222, since any
@@ -266,7 +258,6 @@ class TerminalManager {
     this.adbProcess = null;
     this.sshLocalPort = 8022;
     this.connected = false;
-    this.credentials = null;
     this.mode = 'adb';
   }
 
@@ -358,8 +349,6 @@ class TerminalManager {
   async connectSsh(options = {}) {
     const { username, password, localPort = 8022 } = options;
 
-    // Store credentials for reconnect
-    this.credentials = { username, password };
     this.sshLocalPort = localPort;
 
     const device = this._requireDevice();
@@ -518,16 +507,6 @@ class TerminalManager {
         tryKeyboard: true,
         readyTimeout: 15000
       });
-
-      // Add timeout for connection
-      setTimeout(() => {
-        if (!resolved) {
-          console.error('[Terminal] Connection timeout after 15 seconds');
-          resolved = true;
-          conn.end();
-          reject(new Error('Connection timeout - check if sshd is running on your phone'));
-        }
-      }, 16000);
     });
   }
 
@@ -693,16 +672,6 @@ class TerminalManager {
     return true;
   }
 
-  /**
-   * Get connection status
-   */
-  getStatus() {
-    return {
-      connected: this.connected,
-      localPort: this.sshLocalPort,
-      mode: this.mode
-    };
-  }
 }
 
 // Main application
@@ -855,7 +824,7 @@ async function createWindow() {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     // Push current state immediately (may be empty if ADB not ready)
     const devices = connectionManager ? connectionManager.adbManager.getDevices() : [];
-    log.info('IPC', 'did-finish-load push: devices=', devices.length);
+    console.log('[IPC] did-finish-load push: devices=', devices.length);
     mainWindow.webContents.send('device:changed', devices);
     if (connectionManager) {
       mainWindow.webContents.send('connection:statusChanged', connectionManager.getStatus());
@@ -928,71 +897,6 @@ function setupIpc() {
     return connectionManager.getStatus();
   });
 
-  // Proxy: Set port
-  ipcMain.handle('proxy:setPort', (event, port) => {
-    connectionManager.setConfig({ localPort: port });
-    return true;
-  });
-
-  // Proxy: Get port
-  ipcMain.handle('proxy:getPort', () => {
-    return connectionManager.config.localPort;
-  });
-
-  // Proxy: Set type
-  ipcMain.handle('proxy:setType', (event, type) => {
-    connectionManager.setConfig({ proxyType: type });
-    return true;
-  });
-
-  // Proxy: Get type
-  ipcMain.handle('proxy:getType', () => {
-    return connectionManager.config.proxyType;
-  });
-
-  // Browser: Navigate
-  ipcMain.handle('browser:navigate', async (event, url) => {
-    if (mainWindow) {
-      if (!url.startsWith('http://') && !url.startsWith('https://')) {
-        url = 'https://' + url;
-      }
-      mainWindow.loadURL(url);
-    }
-    return true;
-  });
-
-  // Browser: Go back
-  ipcMain.handle('browser:goBack', () => {
-    if (mainWindow && mainWindow.webContents.canGoBack()) {
-      mainWindow.webContents.goBack();
-    }
-    return true;
-  });
-
-  // Browser: Go forward
-  ipcMain.handle('browser:goForward', () => {
-    if (mainWindow && mainWindow.webContents.canGoForward()) {
-      mainWindow.webContents.goForward();
-    }
-    return true;
-  });
-
-  // Browser: Refresh
-  ipcMain.handle('browser:refresh', () => {
-    if (mainWindow) {
-      mainWindow.webContents.reload();
-    }
-    return true;
-  });
-
-  // Browser: Get current URL
-  ipcMain.handle('browser:getCurrentUrl', () => {
-    if (mainWindow) {
-      return mainWindow.webContents.getURL();
-    }
-    return '';
-  });
-
   // Config: Get
   ipcMain.handle('config:get', () => {
     return connectionManager.getConfig();
@@ -1007,12 +911,6 @@ function setupIpc() {
   // App: Get running version
   ipcMain.handle('app:getVersion', () => {
     return app.getVersion();
-  });
-
-  // ADB: Check if bundled ADB exists
-  ipcMain.handle('adb:hasBundled', () => {
-    const { hasBundledAdb } = require('./adb/download');
-    return hasBundledAdb();
   });
 
   // ADB: Download platform tools
@@ -1171,30 +1069,16 @@ function setupIpc() {
   });
 
   // Log: Get log path
-  ipcMain.handle('log:getPath', () => {
-    return log.getLogPath();
-  });
+  ipcMain.handle('log:getPath', () => getLogPath());
 
   // Log: Open log folder
   ipcMain.handle('log:openFolder', () => {
-    log.openLogFolder();
+    openLogFolder();
     return true;
   });
 
   // Log: Clear logs
-  ipcMain.handle('log:clear', () => {
-    return log.clearLogs();
-  });
-
-  // Log: Read recent logs
-  ipcMain.handle('log:read', (event, lines = 100) => {
-    return log.readLogs(lines);
-  });
-
-  // Clipboard: Get enabled state
-  ipcMain.handle('clipboard:getEnabled', () => {
-    return clipboardManager ? clipboardManager.isEnabled() : false;
-  });
+  ipcMain.handle('log:clear', () => clearLogs());
 
   // Clipboard: Set enabled state
   ipcMain.handle('clipboard:setEnabled', (event, enabled) => {
@@ -1296,14 +1180,14 @@ const perf = {
     const prev = this.marks.length > 0 ? this.marks[this.marks.length - 1].elapsed : 0;
     const delta = elapsed - prev;
     this.marks.push({ label, elapsed, delta });
-    log.info('Perf', `+${elapsed}ms (${delta}ms) - ${label}`);
+    console.log('[Perf]', `+${elapsed}ms (${delta}ms) - ${label}`);
     return elapsed;
   },
   summary() {
     const total = Date.now() - this.start;
     const lines = this.marks.map(m => `  +${String(m.elapsed).padStart(5)}ms (${String(m.delta).padStart(4)}ms) ${m.label}`);
     const text = `Startup completed in ${total}ms (from process launch)\n${lines.join('\n')}`;
-    log.info('Perf', text);
+    console.log('[Perf]', text);
     return { total, marks: this.marks };
   }
 };
@@ -1311,9 +1195,6 @@ const perf = {
 // App lifecycle
 app.whenReady().then(async () => {
   perf.mark('app.whenReady() triggered');
-
-  // Initialize logger first
-  log.init();
 
   // Setup IPC handlers first (before window creation)
   setupIpc();
@@ -1324,7 +1205,7 @@ app.whenReady().then(async () => {
   perf.mark('ConnectionManager created');
 
   connectionManager.adbManager.onDevicesUpdated((devices) => {
-    log.info('IPC', 'devices:updated push: devices=', devices.length);
+    console.log('[IPC] devices:updated push: devices=', devices.length);
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('device:changed', devices);
     }

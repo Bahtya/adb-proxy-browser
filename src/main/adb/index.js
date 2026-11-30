@@ -125,21 +125,6 @@ class AdbManager {
   }
 
   /**
-   * Remove all forwards for current device
-   */
-  async removeAllForwards(deviceId = null) {
-    if (!this.initialized || !this.portForwarder) return;
-
-    const device = deviceId
-      ? this.deviceManager.getDeviceById(deviceId)
-      : this.deviceManager.getFirstDevice();
-
-    if (device) {
-      await this.portForwarder.removeAllForwards(device.id);
-    }
-  }
-
-  /**
    * Subscribe to device events
    */
   onDevicesUpdated(callback) {
@@ -148,19 +133,6 @@ class AdbManager {
 
   onServerError(callback) {
     this.deviceManager.on('server:error', callback);
-  }
-
-  /**
-   * Close ADB manager
-   */
-  async close() {
-    if (this.portForwarder) {
-      await this.portForwarder.clearAll();
-    }
-    await this.deviceManager.close();
-    this.client = null;
-    this.initialized = false;
-    this.serverError = null;
   }
 }
 

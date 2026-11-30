@@ -7,7 +7,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onAdbError: (callback) => ipcRenderer.on('adb:error', (event, error) => callback(error)),
 
   // ADB management
-  hasBundledAdb: () => ipcRenderer.invoke('adb:hasBundled'),
   downloadAdb: () => ipcRenderer.invoke('adb:download'),
   retryAdb: () => ipcRenderer.invoke('adb:retry'),
   onAdbDownloadProgress: (callback) => ipcRenderer.on('adb:downloadProgress', (event, data) => callback(data)),
@@ -18,19 +17,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getStatus: () => ipcRenderer.invoke('connection:getStatus'),
   probe: () => ipcRenderer.invoke('connection:probe'),
   onStatusChanged: (callback) => ipcRenderer.on('connection:statusChanged', (event, status) => callback(status)),
-
-  // Proxy settings
-  setProxyPort: (port) => ipcRenderer.invoke('proxy:setPort', port),
-  getProxyPort: () => ipcRenderer.invoke('proxy:getPort'),
-  setProxyType: (type) => ipcRenderer.invoke('proxy:setType', type),
-  getProxyType: () => ipcRenderer.invoke('proxy:getType'),
-
-  // Browser navigation
-  navigate: (url) => ipcRenderer.invoke('browser:navigate', url),
-  goBack: () => ipcRenderer.invoke('browser:goBack'),
-  goForward: () => ipcRenderer.invoke('browser:goForward'),
-  refresh: () => ipcRenderer.invoke('browser:refresh'),
-  getCurrentUrl: () => ipcRenderer.invoke('browser:getCurrentUrl'),
 
   // Config
   getConfig: () => ipcRenderer.invoke('config:get'),
@@ -59,10 +45,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getLogPath: () => ipcRenderer.invoke('log:getPath'),
   openLogFolder: () => ipcRenderer.invoke('log:openFolder'),
   clearLogs: () => ipcRenderer.invoke('log:clear'),
-  readLogs: (lines) => ipcRenderer.invoke('log:read', lines),
 
   // Clipboard sync
-  getClipboardSyncEnabled: () => ipcRenderer.invoke('clipboard:getEnabled'),
   setClipboardSyncEnabled: (enabled) => ipcRenderer.invoke('clipboard:setEnabled', enabled),
 
   // SSH credentials (encrypted via safeStorage in main process)

@@ -80,15 +80,6 @@ class TrayManager {
   }
 
   /**
-   * Update tooltip
-   */
-  updateTooltip(text) {
-    if (this.tray) {
-      this.tray.setToolTip(text);
-    }
-  }
-
-  /**
    * Destroy tray
    */
   destroy() {

@@ -10,8 +10,6 @@ const ADB_SERVER_PORT = 5037;
 const HEALTH_CHECK_INTERVAL = 5000;
 const INITIAL_DEVICE_RETRY_COUNT = 6;
 const INITIAL_DEVICE_RETRY_DELAY_MS = 500;
-const BACKGROUND_DEVICE_REFRESH_COUNT = 15;
-const BACKGROUND_DEVICE_REFRESH_DELAY_MS = 2000;
 const SERVER_CHECK_RETRY_COUNT = 3;
 const SERVER_CHECK_RETRY_DELAY_MS = 250;
 const MAX_RESTART_ATTEMPTS = 5;
@@ -78,8 +76,6 @@ class DeviceManager extends EventEmitter {
     this._gaveUp = false;
     this._devicesSig = '';
     this._trackingPending = null;
-    this._backgroundRefreshTimeout = null;
-    this._backgroundRefreshRemaining = 0;
   }
 
   /**
@@ -116,7 +112,6 @@ class DeviceManager extends EventEmitter {
     // main process for a long time in packaged builds. The binary query is
     // enough to surface an already-connected device to the UI immediately.
     await this._updateDevicesWithRetry(INITIAL_DEVICE_RETRY_COUNT, INITIAL_DEVICE_RETRY_DELAY_MS);
-    this._scheduleBackgroundRefreshes();
 
     // Initialize adbkit client
     try {
@@ -299,7 +294,6 @@ class DeviceManager extends EventEmitter {
           if (this._serverRunning) {
             console.log('[ADB] Server died, attempting restart...');
             this._serverRunning = false;
-            this.emit('server:dead');
           }
           // Retry on every tick while dead (bounded by MAX_RESTART_ATTEMPTS), not
           // only on the death edge: a failed start has to be followed by another try.
@@ -309,7 +303,6 @@ class DeviceManager extends EventEmitter {
           this._serverRunning = true;
           this._restartAttempts = 0;
           this._gaveUp = false;
-          this.emit('server:started');
         }
 
         // No tracker (adbkit failed to load, or it ended): poll so the device
@@ -370,7 +363,6 @@ class DeviceManager extends EventEmitter {
         // Reinitialize tracking (_startTracking retires the stale tracker first)
         if (this.client) {
           await this._startTracking();
-          this.emit('server:restarted');
         }
       }
     } catch (err) {
@@ -413,19 +405,16 @@ class DeviceManager extends EventEmitter {
     tracker.on('add', (device) => {
       console.log(`[ADB] Device connected: ${device.id} (${device.type})`);
       this._updateDevices();
-      this.emit('device:connected', device);
     });
 
     tracker.on('remove', (device) => {
       console.log(`[ADB] Device disconnected: ${device.id}`);
       this._updateDevices();
-      this.emit('device:disconnected', device);
     });
 
     tracker.on('change', (device) => {
       console.log(`[ADB] Device changed: ${device.id} (${device.type})`);
       this._updateDevices();
-      this.emit('device:changed', device);
     });
 
     tracker.on('end', () => {
@@ -548,30 +537,6 @@ class DeviceManager extends EventEmitter {
       .filter(Boolean);
   }
 
-  _scheduleBackgroundRefreshes() {
-    if (this.devices.length > 0 || this._backgroundRefreshTimeout) {
-      return;
-    }
-
-    this._backgroundRefreshRemaining = BACKGROUND_DEVICE_REFRESH_COUNT;
-    const tick = async () => {
-      this._backgroundRefreshTimeout = null;
-
-      if (this.devices.length > 0 || this._backgroundRefreshRemaining <= 0) {
-        return;
-      }
-
-      this._backgroundRefreshRemaining -= 1;
-      await this._updateDevices();
-
-      if (this.devices.length === 0 && this._backgroundRefreshRemaining > 0) {
-        this._backgroundRefreshTimeout = setTimeout(tick, BACKGROUND_DEVICE_REFRESH_DELAY_MS);
-      }
-    };
-
-    this._backgroundRefreshTimeout = setTimeout(tick, BACKGROUND_DEVICE_REFRESH_DELAY_MS);
-  }
-
   /**
    * Check if ADB server is running
    */
@@ -604,34 +569,6 @@ class DeviceManager extends EventEmitter {
     return this.devices.find(d => d.id === id) || null;
   }
 
-  /**
-   * Close device manager
-   */
-  async close() {
-    this._stopHealthCheck();
-
-    if (this._backgroundRefreshTimeout) {
-      clearTimeout(this._backgroundRefreshTimeout);
-      this._backgroundRefreshTimeout = null;
-      this._backgroundRefreshRemaining = 0;
-    }
-
-    if (this.tracker) {
-      try {
-        await this.tracker.end();
-      } catch (e) {
-        // Ignore
-      }
-      this.tracker = null;
-    }
-
-    this.client = null;
-    this.devices = [];
-    this._devicesSig = '';
-    this._serverRunning = false;
-
-    console.log('[ADB] Device manager closed');
-  }
 }
 
 // Singleton instance

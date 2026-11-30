@@ -35,12 +35,6 @@ class PortForwarder {
     this.activeForwards.set(deviceId, nextForwards);
   }
 
-  _getTrackedForward(deviceId, localPort) {
-    const forwards = this.activeForwards.get(deviceId);
-    if (!forwards) return null;
-    return forwards.find(f => f.localPort === localPort) || null;
-  }
-
   _runAdb(args, { allowFailure = false } = {}) {
     if (!this.adbPath) {
       return Promise.reject(new Error('ADB binary path is not set'));
@@ -163,29 +157,9 @@ class PortForwarder {
   }
 
   /**
-   * Remove all forwards for a device
-   * @param {string} deviceId - Device serial number
+   * List all active forwards, every device (the local port is one namespace)
    */
-  async removeAllForwards(deviceId) {
-    const forwards = this.activeForwards.get(deviceId);
-    if (!forwards || forwards.length === 0) return;
-
-    for (const forward of [...forwards]) {
-      try {
-        await this.removeForward(deviceId, forward.localPort);
-      } catch (err) {
-        console.error(`[ADB] Failed to remove forward ${forward.localPort}:`, err.message);
-      }
-    }
-
-    this.activeForwards.delete(deviceId);
-  }
-
-  /**
-   * List all active forwards for a device
-   * @param {string} deviceId - Device serial number
-   */
-  async listForwards(deviceId) {
+  async listForwards() {
     if (!this.adbPath) {
       throw new Error('ADB binary path not initialized');
     }
@@ -205,38 +179,10 @@ class PortForwarder {
             remote: parts[2]
           };
         })
-        .filter((forward) => forward && (!deviceId || forward.serial === deviceId));
+        .filter(Boolean);
     } catch (err) {
       console.error(`[ADB] Failed to list forwards: ${err.message}`);
       throw err;
-    }
-  }
-
-  /**
-   * Get tracked forwards for a device
-   * @param {string} deviceId - Device serial number
-   */
-  getTrackedForwards(deviceId) {
-    return this.activeForwards.get(deviceId) || [];
-  }
-
-  /**
-   * Check if a forward exists
-   * @param {string} deviceId - Device serial number
-   * @param {number} localPort - Local port
-   */
-  hasForward(deviceId, localPort) {
-    const forwards = this.activeForwards.get(deviceId);
-    if (!forwards) return false;
-    return forwards.some(f => f.localPort === localPort);
-  }
-
-  /**
-   * Clear all forwards
-   */
-  async clearAll() {
-    for (const [deviceId] of this.activeForwards) {
-      await this.removeAllForwards(deviceId);
     }
   }
 }

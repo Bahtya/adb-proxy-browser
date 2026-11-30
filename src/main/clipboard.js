@@ -24,10 +24,6 @@ class ClipboardManager {
     console.log(`[Clipboard] Sync ${enabled ? 'enabled' : 'disabled'}`);
   }
 
-  isEnabled() {
-    return this.enabled;
-  }
-
   /**
    * Run a shell command on the device via adbkit client.shell().
    * Returns stdout as a string. Resolves with empty string on error.

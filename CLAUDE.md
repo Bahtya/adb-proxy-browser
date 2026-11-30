@@ -23,41 +23,38 @@ git push origin v1.0.0   # Triggers GitHub Actions build & release
 ## Architecture
 
 ```
-Browser -> Local Proxy (7890) -> ADB Tunnel (7891) -> Phone Proxy (7890) -> Internet
+Browser -> adb forward (local 7890) -> Phone Proxy (remote 7890) -> Internet
 ```
 
 **Port Configuration:**
-- `proxyPort` (7890): Browser connects here
-- `tunnelPort` (7891): ADB forwarded port to phone
+- `localPort` (7890): adb-forwarded local port the browser's proxy points at
 - `remotePort` (7890): Phone's Clash/proxy port
 
 **Data Flow:**
-1. Browser traffic goes to local proxy server (SOCKS5/HTTP)
-2. Proxy server forwards through ADB tunnel
-3. ADB tunnel connects to phone's proxy (Clash)
-4. Phone's proxy handles actual network requests
+1. Electron session proxy points at `localhost:7890` (HTTP or SOCKS5, as configured)
+2. `adb forward tcp:7890 tcp:7890` tunnels that port to the phone
+3. Phone's proxy (Clash) handles actual network requests
 
 ## Key Modules
 
 **Main Process** (`src/main/`)
-- `index.js` - Entry point, ConnectionManager orchestrates ADB + Proxy
-- `adb/` - Device detection and port forwarding via adbkit
-- `proxy/` - SOCKS5 and HTTP proxy servers (native Node.js net module)
+- `index.js` - Entry point, ConnectionManager orchestrates ADB + browser proxy
+- `adb/` - Device detection and port forwarding (adb binary + adbkit for tracking/clipboard)
+- `tunnel-probe.js` - Checks the tunnel is alive and the phone's proxy answers
 - `tray.js` - System tray integration
 
 **Renderer** (`src/renderer/`)
-- Control panel UI for device status and connection
+- Multi-tab webview browser UI with device/connection status and terminal
 
 **Preload** (`src/preload/`)
 - IPC bridge between renderer and main process
 
 ## IPC Channels
 
-`adb:getDevices`, `connection:connect`, `connection:disconnect`, `connection:getStatus`, `config:get`, `config:set`, `browser:navigate`, `browser:goBack`, `browser:goForward`, `browser:refresh`
+`adb:getDevices`, `adb:download`, `adb:retry`, `connection:connect`, `connection:disconnect`, `connection:getStatus`, `connection:probe`, `config:get`, `config:set`, `terminal:*`, `history:*`, `bookmarks:*`, `log:getPath`, `log:openFolder`, `log:clear`
 
 ## Tech Stack
 
 - Electron 28
-- adbkit (ADB protocol, no external adb binary needed)
-- usb (libusb bindings for direct USB communication)
-- Native SOCKS5/HTTP proxy implementation
+- adbkit (device tracking + shell), usb (adbkit's libusb binding)
+- adb binary via `child_process` (server start, forward, device list)
