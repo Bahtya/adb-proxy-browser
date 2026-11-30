@@ -1,7 +1,7 @@
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
-const { exec } = require('child_process');
+const { execFile } = require('child_process');
 const os = require('os');
 
 // Platform Tools download URLs
@@ -57,11 +57,6 @@ function getBundledAdbPath() {
   return path.join(getPlatformToolsDir(), getAdbExecutableName());
 }
 
-// Check if bundled adb exists
-function hasBundledAdb() {
-  return !!getExistingPlatformToolsDir();
-}
-
 // Download file
 function downloadFile(url, dest) {
   return new Promise((resolve, reject) => {
@@ -106,26 +101,24 @@ function downloadFile(url, dest) {
   });
 }
 
-// Extract zip file (using built-in unzip on Windows, or unzip command)
+// The zip contains a top-level platform-tools/ folder, so it is extracted into the
+// parent of destDir. Windows ships bsdtar (tar.exe), which reads zips and, unlike
+// Expand-Archive, exits non-zero when it fails (it reported success on CI while
+// writing nothing). Other platforms have unzip.
 async function extractZip(zipPath, destDir) {
+  console.log(`[ADB] Extracting ${zipPath} to ${destDir}`);
+  const parent = path.dirname(destDir);
+  fs.mkdirSync(parent, { recursive: true });
+  const [tool, args] = process.platform === 'win32'
+    ? ['tar', ['-xf', zipPath, '-C', parent]]
+    : ['unzip', ['-o', zipPath, '-d', parent]];
+
   return new Promise((resolve, reject) => {
-    console.log(`[ADB] Extracting ${zipPath} to ${destDir}`);
-
-    if (!fs.existsSync(destDir)) {
-      fs.mkdirSync(destDir, { recursive: true });
-    }
-
-    let cmd;
-    if (process.platform === 'win32') {
-      cmd = `powershell -Command "Expand-Archive -Path '${zipPath}' -DestinationPath '${path.dirname(destDir)}' -Force"`;
-    } else {
-      cmd = `unzip -o "${zipPath}" -d "${path.dirname(destDir)}"`;
-    }
-
-    exec(cmd, (error) => {
+    execFile(tool, args, (error, stdout, stderr) => {
       if (error) {
-        console.error(`[ADB] Extract error: ${error.message}`);
-        reject(error);
+        const detail = (stderr || stdout || error.message).trim();
+        console.error(`[ADB] Extract error (${tool} exit ${error.code}): ${detail}`);
+        reject(new Error(`${tool} failed: ${detail}`));
         return;
       }
       console.log('[ADB] Extraction complete');
@@ -191,6 +184,6 @@ module.exports = {
   getDevBundledPlatformToolsDir,
   getPackagedPlatformToolsDir,
   getBundledAdbPath,
-  hasBundledAdb,
-  downloadPlatformTools
+  downloadPlatformTools,
+  extractZip
 };
