@@ -164,6 +164,16 @@ jobs:
       - name: Prepare bundled platform-tools
         run: npm run prepare:platform-tools
 
+      # windows-latest ships only Visual Studio 18 ("2026"). The node-gyp bundled with
+      # Node 20's npm (10.1.0) cannot parse it, so electron-builder's native rebuild of
+      # usb/cpu-features dies with "Could not find any Visual Studio installation to use".
+      # A current node-gyp finds it; npm picks it up through npm_config_node_gyp.
+      - name: Use a node-gyp that knows this image's Visual Studio (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          npm install --no-save --no-audit --no-fund --ignore-scripts node-gyp@latest
+          echo "npm_config_node_gyp=${{ github.workspace }}/node_modules/node-gyp/bin/node-gyp.js" >> "$GITHUB_ENV"
+
       - name: Build Electron app
         run: ${{ matrix.build_command }}
         env:
