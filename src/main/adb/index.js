@@ -36,13 +36,14 @@ class AdbManager {
       }
 
       // client is null when adbkit failed to load; forwarding only needs the adb
-      // binary, so stay usable and just lose live tracking / clipboard.
+      // binary, so stay usable and just lose live tracking / clipboard. Keep the
+      // stored 'ADB kit error' so the UI can say so instead of looking fully healthy.
       this.client = this.deviceManager.client;
 
       this.portForwarder = new PortForwarder(this.deviceManager.getAdbPath());
 
       this.initialized = true;
-      this.serverError = null;
+      if (this.client) this.serverError = null;
       console.log('[ADB] Manager initialized successfully');
     } catch (err) {
       console.error('[ADB] Failed to initialize:', err.message);
@@ -143,6 +144,10 @@ class AdbManager {
    */
   onDevicesUpdated(callback) {
     this.deviceManager.on('devices:updated', callback);
+  }
+
+  onServerError(callback) {
+    this.deviceManager.on('server:error', callback);
   }
 
   /**

@@ -2101,6 +2101,8 @@ function handleFindResult(e) {
 let state = {
   connected: false,
   tunnelAlive: false,
+  proxyAlive: false,
+  proxyReason: null, // 'refused' | 'silent' | 'protocol' | null; only a probe sets it
   manuallyDisconnected: false,
   activeTunnelConfig: null,
   lastProbeAt: null,
@@ -2120,6 +2122,7 @@ let state = {
     localPort: 7890,
     remotePort: 7890,
     proxyType: 'http',
+    deviceId: '',
     sshPort: 8022,
     sshRemotePort: 8022
   }
@@ -2180,7 +2183,12 @@ async function init() {
   // Listen for ADB errors
   window.electronAPI.onAdbError((error) => {
     state.adbError = error;
-    showAdbError(error);
+    if (!error || error.fatal !== false) {
+      showAdbError(error);
+    } else {
+      // fatal: false = forwarding still works (only adbkit is missing); keep the UI usable
+      updateDeviceUI();
+    }
     updateTunnelStatusUI();
   });
 
@@ -2224,13 +2232,15 @@ async function init() {
   startConnectionProbe();
 }
 
-// Poll the main process every 2s (6s while the terminal is active, but never paused:
-// a tunnel drop must still be caught while the user is in the terminal): TCP-connect
-// to the tunnel port to verify the ADB forward is still alive. Updates status bar and
-// triggers auto-reconnect when the tunnel drops.
+// Poll the main process every 5s (10s while the terminal is active, but never paused:
+// a tunnel drop must still be caught while the user is in the terminal). Each probe
+// checks that the adb forward still accepts AND that the proxy on the phone answers.
+// A dead tunnel triggers auto-reconnect; a dead proxy is only reported, since
+// rebuilding the forward cannot revive Clash. Each probe is one connection through
+// the phone's proxy, so don't make this too chatty.
 function startConnectionProbe() {
-  const PROBE_INTERVAL = 2000;
-  const TERMINAL_ACTIVE_INTERVAL = 6000;
+  const PROBE_INTERVAL = 5000;
+  const TERMINAL_ACTIVE_INTERVAL = 10000;
 
   async function probe() {
     const interval = isTerminalInteractionActive() ? TERMINAL_ACTIVE_INTERVAL : PROBE_INTERVAL;
@@ -2249,6 +2259,8 @@ function startConnectionProbe() {
 
       const result = await window.electronAPI.probe();
       state.tunnelAlive = !!result.tunnelAlive;
+      state.proxyAlive = !!result.proxyAlive;
+      state.proxyReason = state.tunnelAlive && !state.proxyAlive ? (result.proxyReason || 'silent') : null;
       state.lastProbeAt = Date.now();
 
       // Update device list if it changed
@@ -2259,13 +2271,21 @@ function startConnectionProbe() {
       const wasConnected = state.connected;
 
       if (result.connected) {
-        // Still connected: tunnelAlive=false means one missed check (main process
-        // only tears down after two in a row), so say so instead of "reachable".
+        // Still connected. tunnelAlive=false means one missed check (main process
+        // only tears down after two in a row). tunnelAlive && !proxyAlive means the
+        // forward is fine but the phone's proxy is not answering.
         state.connected = true;
         state.lastConnectError = '';
-        setProbeState(result.tunnelAlive ? 'online' : 'degraded', result.tunnelAlive
-          ? `Tunnel reachable at ${formatClock(state.lastProbeAt)}.`
-          : 'Tunnel check failed once; confirming before reconnecting.');
+        let phase = 'online';
+        let message = `Tunnel reachable at ${formatClock(state.lastProbeAt)}.`;
+        if (!result.tunnelAlive) {
+          phase = 'degraded';
+          message = 'Tunnel check failed once; confirming before reconnecting.';
+        } else if (state.proxyReason) {
+          phase = 'proxy-down';
+          message = proxyDownMessage();
+        }
+        setProbeState(phase, message);
         if (!wasConnected) updateConnectionUI();
       } else {
         // Tunnel is down or was never up
@@ -2279,13 +2299,17 @@ function startConnectionProbe() {
         if (state.devices.length > 0 && !state.autoConnecting && !state.manuallyDisconnected) {
           autoConnect();
         }
-      }      updateStatusBarProbe(result);
+      }
+      updateStatusBarProbe(result);
       updateTunnelStatusUI();
     } catch (e) {
       setProbeState('error', 'Status probe failed. Will retry automatically.');
       updateTunnelStatusUI();
     } finally {
+      // Re-render once the "Checking..." state is over: while disconnected nothing
+      // else would, and the Connect button would stay disabled until a device event.
       state.probeInFlight = false;
+      updateConnectionUI();
     }
 
     setTimeout(probe, interval);
@@ -2293,6 +2317,19 @@ function startConnectionProbe() {
 
   // Start after a short delay to let init() finish
   setTimeout(probe, 1500);
+}
+
+// Why the phone side failed, in user terms. Only called when the tunnel is up.
+function proxyDownMessage() {
+  const port = state.config.remotePort || 7890;
+  const type = (state.config.proxyType || 'http').toUpperCase();
+  if (state.proxyReason === 'refused') {
+    return `Phone port ${port} refused the connection. Is the proxy (Clash) running on the phone?`;
+  }
+  if (state.proxyReason === 'protocol') {
+    return `Phone port ${port} answered, but not as a ${type} proxy. Check Proxy Type and Phone Port.`;
+  }
+  return `Phone port ${port} accepted the connection but did not answer as a ${type} proxy.`;
 }
 
 function setStatusBadge(element, label, tone) {
@@ -2318,12 +2355,24 @@ function buildTunnelSnapshot() {
   const sshRemotePort = state.config.sshRemotePort || 8022;
   const proxyType = (state.config.proxyType || 'http').toUpperCase();
   const terminalMode = terminalManager && terminalManager.mode === 'ssh' ? 'ssh' : 'adb';
+  // Only a probe can declare the phone's proxy dead; right after a (re)connect
+  // proxyReason is null and the tunnel shows Online until the next probe.
+  const proxyDown = !!state.proxyReason;
+  // Main still reports connected but the last probe missed once (two misses = teardown).
+  const degraded = state.connected && !state.tunnelAlive;
 
   let proxyStatusLabel = 'Offline';
   let proxyStatusTone = 'disconnected';
-  if (state.connected && state.tunnelAlive) {
+  if (state.connected && state.tunnelAlive && !proxyDown) {
     proxyStatusLabel = 'Online';
     proxyStatusTone = 'connected';
+  } else if (state.connected && state.tunnelAlive) {
+    // Forward is fine, the phone's proxy is not answering
+    proxyStatusLabel = 'Proxy Down';
+    proxyStatusTone = 'error';
+  } else if (degraded) {
+    proxyStatusLabel = 'Checking';
+    proxyStatusTone = 'connecting';
   } else if (state.autoConnecting) {
     proxyStatusLabel = 'Connecting';
     proxyStatusTone = 'connecting';
@@ -2345,7 +2394,11 @@ function buildTunnelSnapshot() {
 
   let probeLabel = 'Waiting for first probe';
   if (state.connected && state.tunnelAlive && state.lastProbeAt) {
-    probeLabel = `Reachable at ${formatClock(state.lastProbeAt)}`;
+    probeLabel = proxyDown
+      ? `Phone proxy not answering at ${formatClock(state.lastProbeAt)}`
+      : `Reachable at ${formatClock(state.lastProbeAt)}`;
+  } else if (degraded) {
+    probeLabel = `Tunnel check failed once at ${formatClock(state.lastProbeAt)}; confirming before reconnecting`;
   } else if (state.probePhase === 'probing') {
     probeLabel = 'Checking tunnel reachability...';
   } else if (state.autoConnecting) {
@@ -2358,7 +2411,7 @@ function buildTunnelSnapshot() {
 
   let note = 'Connect a device to establish the proxy tunnel.';
   if (state.connected && state.tunnelAlive) {
-    note = 'Proxy tunnel is reachable from this computer.';
+    note = proxyDown ? proxyDownMessage() : 'Proxy tunnel is reachable from this computer.';
   } else if (state.terminalStatus === 'error' && state.terminalLastError) {
     note = `${terminalMode.toUpperCase()} terminal error: ${state.terminalLastError}`;
   } else if (state.lastConnectError) {
@@ -2413,9 +2466,12 @@ function updateStatusBarProbe(result) {
   const indicator = elements.connectionStatus.querySelector('.status-indicator');
   const text = elements.connectionStatus.querySelector('.status-text');
 
-  if (result.connected && result.tunnelAlive) {
+  if (result.connected && result.tunnelAlive && !result.proxyReason) {
     indicator.className = 'status-indicator connected';
     text.textContent = 'Online';
+  } else if (result.connected && result.tunnelAlive) {
+    indicator.className = 'status-indicator error';
+    text.textContent = 'Proxy Down';
   } else if (state.autoConnecting) {
     indicator.className = 'status-indicator connecting';
     text.textContent = 'Reconnecting';
@@ -2830,7 +2886,8 @@ async function autoConnect() {
       await window.electronAPI.connect({
         localPort: state.config.localPort,
         remotePort: state.config.remotePort,
-        proxyType: state.config.proxyType
+        proxyType: state.config.proxyType,
+        deviceId: state.config.deviceId || ''
       });
       state.connected = true;
       state.tunnelAlive = true;
@@ -2838,7 +2895,8 @@ async function autoConnect() {
       state.activeTunnelConfig = {
         localPort: state.config.localPort,
         remotePort: state.config.remotePort,
-        proxyType: state.config.proxyType
+        proxyType: state.config.proxyType,
+        deviceId: state.config.deviceId || ''
       };
       setProbeState('online', 'Tunnel restored.');
     } catch (err) {
@@ -2868,6 +2926,11 @@ async function toggleConnection() {
   if (!state.connected) {
     // Manual connect attempt if auto-connect isn't running
     state.manuallyDisconnected = false;
+    if (state.devices.length === 0) {
+      // Nothing to connect to. A dropped tunnel keeps the proxy (fail closed), so
+      // pressing Connect is the explicit "browse direct until a device is back".
+      await window.electronAPI.disconnect();
+    }
     autoConnect();
     return;
   }
@@ -2967,6 +3030,8 @@ function updateConnectionUI() {
 // Update device UI and trigger auto-connect when a device appears
 function updateDeviceUI() {
   const deviceInfo = elements.deviceInfo;
+  // Keep the settings picker in step with the device list
+  renderDeviceOptions(document.getElementById('settings-device'));
 
   if (state.devices.length === 0) {
     deviceInfo.innerHTML = '<span class="device-status">No device detected</span>';
@@ -2978,10 +3043,15 @@ function updateDeviceUI() {
     // Re-plugging a device should auto-connect again
     state.manuallyDisconnected = false;
   } else {
-    const device = state.devices[0];
+    const device = state.devices.find(d => d.id === state.config.deviceId) || state.devices[0];
+    // adbkit missing: forwarding works, clipboard sync does not (details on hover)
+    const degraded = state.adbError && state.adbError.fatal === false
+      ? `<span class="device-type" title="${escapeHtml(state.adbError.message || '')}">⚠ clipboard sync unavailable</span>`
+      : '';
     deviceInfo.innerHTML = `
-      <span class="device-status connected">Device: ${device.id}</span>
-      <span class="device-type">${device.type || 'USB'}</span>
+      <span class="device-status connected">Device: ${escapeHtml(device.id)}</span>
+      <span class="device-type">${escapeHtml(device.type || 'USB')}</span>
+      ${degraded}
     `;
     // Auto-connect when device is detected and not yet connected
     if (!state.connected && !state.autoConnecting && !state.manuallyDisconnected) {
@@ -3015,6 +3085,9 @@ function updateSettingsUI() {
   elements.settingsRemotePort.value = state.config.remotePort;
   elements.settingsProxyType.value = state.config.proxyType;
 
+  // Device picker (devices come and go while the app runs)
+  renderDeviceOptions(document.getElementById('settings-device'));
+
   // SSH settings
   const sshPort = document.getElementById('settings-ssh-port');
   const sshRemotePort = document.getElementById('settings-ssh-remote-port');
@@ -3024,6 +3097,22 @@ function updateSettingsUI() {
   // Clipboard sync toggle
   const clipboardToggle = document.getElementById('settings-clipboard-sync');
   if (clipboardToggle) clipboardToggle.checked = !!state.config.clipboardSync;
+}
+
+// Fill the device picker: "" = auto, plus every device ADB reports. A configured
+// serial stays selectable even while detached so the user can see it is the reason
+// auto-connect keeps failing.
+function renderDeviceOptions(select) {
+  if (!select) return;
+  const current = state.config.deviceId || '';
+  const html = ['<option value="">Auto (first online device)</option>'];
+  for (const device of state.devices) {
+    html.push(`<option value="${escapeHtml(device.id)}"${device.id === current ? ' selected' : ''}>${escapeHtml(device.id)} (${escapeHtml(device.type || 'usb')})</option>`);
+  }
+  if (current && !state.devices.some(d => d.id === current)) {
+    html.push(`<option value="${escapeHtml(current)}" selected>${escapeHtml(current)} (not attached)</option>`);
+  }
+  select.innerHTML = html.join('');
 }
 
 // Open settings modal
@@ -3086,6 +3175,10 @@ async function saveSettings() {
   state.config.remotePort = parseInt(elements.settingsRemotePort.value) || 7890;
   state.config.proxyType = elements.settingsProxyType.value;
 
+  // Device
+  const deviceSelect = document.getElementById('settings-device');
+  if (deviceSelect) state.config.deviceId = deviceSelect.value;
+
   // SSH settings
   const sshPort = document.getElementById('settings-ssh-port');
   const sshRemotePort = document.getElementById('settings-ssh-remote-port');
@@ -3111,7 +3204,8 @@ async function saveSettings() {
       active &&
       (active.localPort !== state.config.localPort ||
         active.remotePort !== state.config.remotePort ||
-        active.proxyType !== state.config.proxyType)
+        active.proxyType !== state.config.proxyType ||
+        (active.deviceId || '') !== (state.config.deviceId || ''))
     ) {
       state.manuallyDisconnected = false;
       try {
@@ -3336,7 +3430,7 @@ function showAdbError(error) {
   deviceInfo.innerHTML = `
     <div class="adb-error">
       <span class="error-icon">⚠️</span>
-      <span class="error-text">ADB not found</span>
+      <span class="error-text">${escapeHtml((error && error.message) || 'ADB not found')}</span>
       <button class="btn-download" onclick="downloadAdb()">Auto Download</button>
       <button class="error-help" onclick="showAdbHelp()">Manual</button>
     </div>

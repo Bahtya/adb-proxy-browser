@@ -245,6 +245,17 @@
       </div>
       <div class="modal-body">
         <div class="setting-group">
+          <h4>Device</h4>
+          <div class="setting-row">
+            <label for="settings-device">ADB Device</label>
+            <select id="settings-device">
+              <option value="">Auto (first online device)</option>
+            </select>
+          </div>
+          <p class="setting-hint">Auto uses the first device ADB reports as online. Pick a specific device when several are attached (e.g. an emulator); the tunnel then refuses to fall back to another one.</p>
+        </div>
+
+        <div class="setting-group">
           <h4>Proxy Configuration</h4>
           <div class="setting-row">
             <label>Local Port</label>

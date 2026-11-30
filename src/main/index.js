@@ -18,6 +18,7 @@ const fs = require('fs');
 // to the first call of getAdbManager() via lazy loading in adb/index.js.
 const { getAdbManager } = require('./adb');
 console.log(`[StartupDiag] +${Math.round(Number(process.hrtime.bigint() - _procStart) / 1e6)}ms after adb require (includes adbkit+usb native addon load)`);
+const { probeTunnel } = require('./tunnel-probe');
 const TrayManager = require('./tray');
 // ssh2 also loads native crypto bindings - measure its cost separately
 const _ssh2Start = process.hrtime.bigint();
@@ -28,9 +29,14 @@ const log = getLogger();
 const ClipboardManager = require('./clipboard');
 console.log(`[StartupDiag] +${Math.round(Number(process.hrtime.bigint() - _procStart) / 1e6)}ms - all top-level requires complete, entering module body`);
 
-// Enable Electron remote debugging so UI issues can be inspected via MCP/DevTools.
-app.commandLine.appendSwitch('remote-debugging-port', '9222');
-app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
+// Remote debugging (DevTools/MCP) so UI issues can be inspected. Always on for
+// `npm start`; packaged builds opt in with ADB_PROXY_DEBUG_PORT=9222, since any
+// local process could otherwise attach and drive the renderer.
+const debugPort = app.isPackaged ? process.env.ADB_PROXY_DEBUG_PORT : '9222';
+if (debugPort) {
+  app.commandLine.appendSwitch('remote-debugging-port', debugPort);
+  app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
+}
 
 // Single Instance Lock
 const gotTheLock = app.requestSingleInstanceLock();
@@ -56,6 +62,8 @@ if (!gotTheLock) {
 
 // Consecutive failed tunnel probes before the forward is torn down and auto-reconnect kicks in.
 const PROBE_FAILURES_BEFORE_DISCONNECT = 2;
+// Covers the phone-side round trip (USB + proxy dial), not just the local accept.
+const PROBE_TIMEOUT_MS = 3000;
 
 // Connection Manager - Simplified (direct ADB tunnel, no internal proxy)
 class ConnectionManager {
@@ -65,16 +73,30 @@ class ConnectionManager {
     this.currentDevice = null;
     // Port that is actually forwarded; config.localPort may change while connected.
     this.activeLocalPort = null;
+    // In-flight forward removal, so connect() can wait for a teardown that is still
+    // talking to adb instead of interleaving with it.
+    this._pending = null;
 
     // Configuration
     // localPort: Local port for browser to connect (same as phone's proxy port)
     // remotePort: Port on phone where Clash is listening
+    // deviceId: serial to use; empty = first online device
     this.config = {
       localPort: 7890,
       remotePort: 7890,
       proxyType: 'http',
-      clipboardSync: false
+      clipboardSync: false,
+      deviceId: ''
     };
+  }
+
+  // A configured serial is used only while it is attached (even if offline, so its
+  // error surfaces instead of silently routing through another device); '' = first online.
+  _pickDevice() {
+    if (this.config.deviceId) {
+      return this.adbManager.getDeviceById(this.config.deviceId) || null;
+    }
+    return this.adbManager.getFirstDevice();
   }
 
   /**
@@ -88,17 +110,34 @@ class ConnectionManager {
    * Connect to device - Simple ADB forward only
    */
   async connect(config = {}) {
+    // before-quit's cleanup is async; a renderer auto-reconnect in that window
+    // would recreate the forward after it was removed and leak it on the adb server.
+    if (app.isQuitting) {
+      throw new Error('App is quitting');
+    }
+
+    // Let a teardown that is still talking to adb finish, so it cannot remove the
+    // forward we are about to (re)create.
+    if (this._pending) {
+      await this._pending;
+      this._pending = null;
+    }
+
+    // Keep the proxy while reconnecting: flipping to direct for the duration of
+    // the adb spawns would send traffic around the phone (fail open).
     if (this.connected) {
-      await this.disconnect();
+      await this.disconnect(true);
     }
 
     // Merge config
     this.config = { ...this.config, ...config };
 
     // Check for device
-    const device = this.adbManager.getFirstDevice();
+    const device = this._pickDevice();
     if (!device) {
-      throw new Error('No device connected. Please connect your Android device and enable USB debugging.');
+      throw new Error(this.config.deviceId
+        ? `Configured device ${this.config.deviceId} is not attached. Pick it again in Settings or set Device to Auto.`
+        : 'No device connected. Please connect your Android device and enable USB debugging.');
     }
 
     // Create ADB port forward (direct tunnel to phone's proxy)
@@ -115,8 +154,16 @@ class ConnectionManager {
     console.log(`[Connection] Tunnel: localhost:${this.config.localPort} -> phone:${this.config.remotePort}`);
 
     // Same path for IPC and tray: the browser proxy follows the connection state.
-    await setBrowserProxy();
     this._syncState();
+    try {
+      await setBrowserProxy();
+    } catch (err) {
+      // Without the browser proxy the tunnel is useless and traffic would go
+      // direct: roll back rather than report a connected-but-bypassed state.
+      console.error('[Connection] Failed to apply browser proxy, rolling back:', err.message);
+      await this.disconnect();
+      throw new Error(`Failed to apply browser proxy: ${err.message}`);
+    }
 
     return {
       success: true,
@@ -133,21 +180,26 @@ class ConnectionManager {
   async disconnect(keepProxy = false) {
     if (!this.connected) return { success: true };
 
-    // Remove the forward that connect() created, even if config changed since.
-    try {
-      await this.adbManager.removeForward(
-        this.activeLocalPort,
-        this.currentDevice ? this.currentDevice.id : null
-      );
-    } catch (err) {
-      console.warn('[Connection] Forward cleanup skipped:', err.message);
-    }
-
+    // Clear state before the adb spawn (up to 10s): a connect() arriving meanwhile
+    // must see us as disconnected and wait on _pending rather than interleave.
+    const localPort = this.activeLocalPort;
+    const serial = this.currentDevice ? this.currentDevice.id : null;
     this.connected = false;
     this.currentDevice = null;
     this.activeLocalPort = null;
 
-    if (!keepProxy) await setBrowserProxy();
+    this._pending = this.adbManager.removeForward(localPort, serial).catch((err) => {
+      console.warn('[Connection] Forward cleanup skipped:', err.message);
+    });
+    await this._pending;
+
+    if (!keepProxy) {
+      try {
+        await setBrowserProxy();
+      } catch (err) {
+        console.warn('[Connection] Could not reset browser proxy:', err.message);
+      }
+    }
     this._syncState();
     console.log('[Connection] Disconnected');
 
@@ -156,6 +208,8 @@ class ConnectionManager {
 
   // Push the new state to renderer and tray; every connect/disconnect path goes through here.
   _syncState() {
+    // Nothing to notify once the window and tray are on their way out.
+    if (app.isQuitting) return;
     if (trayManager) trayManager.updateMenu();
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('connection:statusChanged', this.getStatus());
@@ -844,7 +898,11 @@ function setupIpc() {
   // Connection: Connect
   ipcMain.handle('connection:connect', async (event, config) => {
     try {
-      return await connectionManager.connect(config);
+      const result = await connectionManager.connect(config);
+      // A fresh tunnel starts with a clean probe record; a carried-over miss must
+      // not make the next single miss tear it down.
+      probeFailures = 0;
+      return result;
     } catch (err) {
       console.error('[IPC] Connect error:', err.message);
       throw err;
@@ -854,7 +912,11 @@ function setupIpc() {
   // Connection: Disconnect
   ipcMain.handle('connection:disconnect', async () => {
     try {
-      return await connectionManager.disconnect();
+      const result = await connectionManager.disconnect();
+      // An explicit disconnect always means "browse direct", even when main had
+      // already torn the tunnel down (e.g. after a drop with the proxy kept).
+      await setBrowserProxy();
+      return result;
     } catch (err) {
       console.error('[IPC] Disconnect error:', err.message);
       throw err;
@@ -1009,52 +1071,39 @@ function setupIpc() {
     return true;
   });
 
-  // Probe: check if the ADB tunnel port is actually reachable (TCP connect test)
+  // Probe: is the tunnel still alive and is the proxy on the phone answering?
+  // (see tunnel-probe.js). Only the tunnel part drives reconnects: rebuilding the
+  // forward cannot revive Clash, a dead proxy is just reported.
   let probeFailures = 0;
-  ipcMain.handle('connection:probe', () => {
-    return new Promise((resolve) => {
-      const status = connectionManager.getStatus();
-      // Always return current device list and connected flag
-      const devices = connectionManager.adbManager.getDevices();
+  ipcMain.handle('connection:probe', async () => {
+    const status = connectionManager.getStatus();
+    // Always return current device list and connected flag
+    const devices = connectionManager.adbManager.getDevices();
 
-      if (!status.connected) {
-        probeFailures = 0;
-        return resolve({ connected: false, tunnelAlive: false, devices });
+    if (!status.connected) {
+      probeFailures = 0;
+      return { connected: false, tunnelAlive: false, proxyAlive: false, proxyReason: null, devices };
+    }
+
+    const port = connectionManager.activeLocalPort || status.localPort || 7890;
+    const probe = await probeTunnel(port, status.proxyType === 'socks5', PROBE_TIMEOUT_MS);
+
+    // ponytail: a localhost connect that stalls once is not a dead tunnel
+    // (adb server hiccup); two in a row is. Tearing down kills every live
+    // socket through the forward, so do not do it on a single miss.
+    probeFailures = probe.tunnelAlive ? 0 : probeFailures + 1;
+    if (!probe.tunnelAlive && probeFailures >= PROBE_FAILURES_BEFORE_DISCONNECT) {
+      probeFailures = 0;
+      // Run a full disconnect so the adb forward is removed and connection state
+      // stays consistent. Proxy stays pointing at the dead port until the renderer
+      // reconnects (fail closed, no direct leak).
+      try {
+        await connectionManager.disconnect(true);
+      } catch (err) {
+        console.error('[Connection] Probe-triggered disconnect failed:', err.message);
       }
-
-      // Try a real TCP connection to the forwarded local port
-      const socket = new net.Socket();
-      const port = connectionManager.activeLocalPort || status.localPort || 7890;
-      let done = false;
-
-      const finish = async (alive) => {
-        if (done) return;
-        done = true;
-        socket.destroy();
-        // ponytail: a localhost connect that stalls once is not a dead tunnel
-        // (adb server hiccup); two in a row is. Tearing down kills every live
-        // socket through the forward, so don't do it on a single miss.
-        probeFailures = alive ? 0 : probeFailures + 1;
-        if (!alive && probeFailures >= PROBE_FAILURES_BEFORE_DISCONNECT) {
-          probeFailures = 0;
-          // If tunnel died, run a full disconnect so the adb forward is removed
-          // and connection state stays consistent. Proxy stays pointing at the
-          // dead port until the renderer reconnects (fail closed, no direct leak).
-          try {
-            await connectionManager.disconnect(true);
-          } catch (err) {
-            console.error('[Connection] Probe-triggered disconnect failed:', err.message);
-          }
-        }
-        resolve({ connected: connectionManager.connected, tunnelAlive: alive, devices });
-      };
-
-      socket.setTimeout(1500);
-      socket.on('connect', () => finish(true));
-      socket.on('error', () => finish(false));
-      socket.on('timeout', () => finish(false));
-      socket.connect(port, '127.0.0.1');
-    });
+    }
+    return { connected: connectionManager.connected, ...probe, devices };
   });
 
   // Terminal: Connect
@@ -1306,6 +1355,16 @@ app.whenReady().then(async () => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           const devices = adbManager.getDevices();
           mainWindow.webContents.send('device:changed', devices);
+          // Forwarding works without adbkit; device tracking polls and clipboard
+          // sync is off. Tell the renderer without the blocking "ADB not found" UI.
+          if (!adbManager.client) {
+            const degraded = adbManager.getServerError();
+            mainWindow.webContents.send('adb:error', {
+              message: degraded ? degraded.message : 'ADB library (adbkit) unavailable',
+              help: 'Device list is polled every few seconds; clipboard sync needs the adbkit library.',
+              fatal: false
+            });
+          }
         }
       } else {
         // ADB server not running - inform renderer
@@ -1320,6 +1379,13 @@ app.whenReady().then(async () => {
           });
         }
       }
+
+      // Startup errors were just pushed; from now on only a restart that gave up
+      // (server still down) is worth interrupting the user for.
+      adbManager.onServerError((err) => {
+        if (adbManager.isReady() || !mainWindow || mainWindow.isDestroyed()) return;
+        mainWindow.webContents.send('adb:error', { message: err.message, help: err.help });
+      });
     }).catch(err => {
       perf.mark(`ADB init FAILED (${Date.now() - adbStart}ms): ${err.message}`);
       perf.summary(); // Log full startup summary (ADB failed)
@@ -1340,23 +1406,31 @@ app.on('activate', () => {
   }
 });
 
-// Hold quitting until the forward is removed; otherwise it outlives the app on the adb server.
-let cleanupDone = false;
+// Hold quitting until the forward is removed, otherwise it outlives the app on the
+// adb server. Bounded: a `forward --remove` slower than 3s is abandoned (the forward
+// is adopted and cleaned up on the next run). A second quit request during cleanup
+// is swallowed; the first one re-issues app.quit() when done.
+let quitState = 'idle';
 app.on('before-quit', async (event) => {
-  if (cleanupDone) return;
+  if (quitState === 'done') return;
   event.preventDefault();
+  if (quitState === 'cleaning') return;
+  quitState = 'cleaning';
   app.isQuitting = true;
   if (clipboardManager) {
     clipboardManager.destroy();
   }
   if (connectionManager) {
     try {
-      await connectionManager.disconnect();
+      await Promise.race([
+        connectionManager.disconnect(),
+        new Promise((resolve) => setTimeout(resolve, 3000).unref())
+      ]);
     } catch (err) {
       console.error('[App] Cleanup failed:', err.message);
     }
   }
-  cleanupDone = true;
+  quitState = 'done';
   app.quit();
 });
 

@@ -41,7 +41,12 @@ class ClipboardManager {
       }
 
       console.log(`[Clipboard] shell: ${command}`);
-      const stream = await client.shell(deviceId, command);
+      // Bound the transport too, not just the read: a hung shell would keep
+      // _polling true forever and silently stop the sync.
+      const stream = await Promise.race([
+        client.shell(deviceId, command),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('adb shell timed out')), 3000))
+      ]);
 
       // Read stream to string with timeout
       return await new Promise((resolve) => {

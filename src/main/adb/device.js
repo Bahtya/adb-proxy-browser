@@ -73,9 +73,11 @@ class DeviceManager extends EventEmitter {
     this._serverRunning = false;
     this._healthCheckInterval = null;
     this._reconnecting = false;
+    this._ticking = false;
     this._restartAttempts = 0;
     this._gaveUp = false;
     this._devicesSig = '';
+    this._trackingPending = null;
     this._backgroundRefreshTimeout = null;
     this._backgroundRefreshRemaining = 0;
   }
@@ -104,6 +106,9 @@ class DeviceManager extends EventEmitter {
     }
 
     this._serverRunning = true;
+    // Fresh budget whether this is first init or retry() after a death
+    this._restartAttempts = 0;
+    this._gaveUp = false;
     this._startHealthCheck();
 
     // Prime the device list via `adb devices` before loading adbkit.
@@ -284,26 +289,36 @@ class DeviceManager extends EventEmitter {
     }
 
     this._healthCheckInterval = setInterval(async () => {
-      const isRunning = await this._checkServerRunningWithRetry();
+      // A slow tick (server check ~4s + `adb devices` up to 5s) must not overlap the next one.
+      if (this._ticking) return;
+      this._ticking = true;
+      try {
+        const isRunning = await this._checkServerRunningWithRetry();
 
-      if (!isRunning && this._serverRunning) {
-        console.log('[ADB] Server died, attempting restart...');
-        this._serverRunning = false;
-        this.emit('server:dead');
+        if (!isRunning) {
+          if (this._serverRunning) {
+            console.log('[ADB] Server died, attempting restart...');
+            this._serverRunning = false;
+            this.emit('server:dead');
+          }
+          // Retry on every tick while dead (bounded by MAX_RESTART_ATTEMPTS), not
+          // only on the death edge: a failed start has to be followed by another try.
+          await this._handleServerRestart();
+        } else if (!this._serverRunning) {
+          console.log('[ADB] Server recovered');
+          this._serverRunning = true;
+          this._restartAttempts = 0;
+          this._gaveUp = false;
+          this.emit('server:started');
+        }
 
-        await this._handleServerRestart();
-      } else if (isRunning && !this._serverRunning) {
-        console.log('[ADB] Server recovered');
-        this._serverRunning = true;
-        this._restartAttempts = 0;
-        this._gaveUp = false;
-        this.emit('server:started');
-      }
-
-      // No tracker (adbkit failed to load, or it ended): poll so the device
-      // list still follows plug/unplug instead of freezing at startup.
-      if (this._serverRunning && !this.tracker) {
-        await this._updateDevices();
+        // No tracker (adbkit failed to load, or it ended): poll so the device
+        // list still follows plug/unplug instead of freezing at startup.
+        if (this._serverRunning && !this.tracker) {
+          await this._updateDevices();
+        }
+      } finally {
+        this._ticking = false;
       }
     }, HEALTH_CHECK_INTERVAL);
 
@@ -368,7 +383,18 @@ class DeviceManager extends EventEmitter {
   /**
    * Start device tracking via adbkit
    */
-  async _startTracking() {
+  // Serialized: two overlapping starts (retry() twice, init vs. health restart)
+  // must not both pass the null check while trackDevices() is pending and leak a tracker.
+  _startTracking() {
+    if (!this._trackingPending) {
+      this._trackingPending = this._startTrackingOnce().finally(() => {
+        this._trackingPending = null;
+      });
+    }
+    return this._trackingPending;
+  }
+
+  async _startTrackingOnce() {
     if (!this.client) return;
 
     // Retire a previous tracker (retry(), server restart) so two never run at once.
@@ -435,7 +461,11 @@ class DeviceManager extends EventEmitter {
    */
   async _updateDevices() {
     let devices = await this._listDevicesViaAdbBinary();
-    if (devices.length === 0 && this.client) {
+    // null = adb could not be asked, [] = adb says nothing is attached. Without a
+    // client there is no second opinion, so keep the last known list rather than
+    // announcing a phantom unplug (which resets state and churns reconnects).
+    if (devices === null || (devices.length === 0 && this.client)) {
+      if (!this.client) return this.devices;
       try {
         devices = await this.client.listDevices();
       } catch (err) {
@@ -454,8 +484,10 @@ class DeviceManager extends EventEmitter {
     return this.devices;
   }
 
+  // Resolves the parsed list, or null when adb could not be asked (spawn error,
+  // non-zero exit, timeout). Null must not be mistaken for "no devices attached".
   async _listDevicesViaAdbBinary() {
-    if (!this._adbPath) return [];
+    if (!this._adbPath) return null;
 
     return new Promise((resolve) => {
       const proc = spawn(this._adbPath, ['devices'], {
@@ -477,13 +509,13 @@ class DeviceManager extends EventEmitter {
 
       proc.on('error', (err) => {
         console.error('[ADB] Failed to run "adb devices":', err.message);
-        finish([]);
+        finish(null);
       });
 
       proc.on('close', (code) => {
         if (code !== 0 && stderr.trim()) {
           console.error(`[ADB] "adb devices" exited with code ${code}: ${stderr.trim()}`);
-          finish([]);
+          finish(null);
           return;
         }
 
@@ -495,7 +527,7 @@ class DeviceManager extends EventEmitter {
           proc.kill();
         }
         console.warn('[ADB] "adb devices" timed out');
-        finish([]);
+        finish(null);
       }, 5000);
     });
   }
