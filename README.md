@@ -55,8 +55,10 @@
 
 ### 🌍 Built-in Browser
 - Chrome-like tabbed interface
-- URL suggestions from history
+- URL suggestions from history, full History page
 - Bookmarks support
+- Downloads to your Downloads folder with progress, pause/resume, open
+- Per-tab zoom (Ctrl+= / Ctrl+- / Ctrl+0, indicator in the address bar)
 
 </td>
 <td width="50%">

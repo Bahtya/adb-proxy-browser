@@ -2,7 +2,7 @@
 // measure the true cost of native module loading (adbkit -> usb/libusb).
 const _procStartMs = Date.now();
 
-const { app, BrowserWindow, ipcMain, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, safeStorage, webContents } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -15,6 +15,7 @@ const TrayManager = require('./tray');
 const { logFile, getLogPath, openLogFolder, clearLogs } = require('./logger');
 const ClipboardManager = require('./clipboard');
 const TerminalManager = require('./terminal');
+const { DownloadManager } = require('./downloads');
 const { createConfigStore, sanitize } = require('./config-store');
 
 // Chromium's own file logging: every console.log/error from the main process lands
@@ -252,11 +253,12 @@ let mainWindow = null;
 let connectionManager = null;
 let trayManager = null;
 let terminalManager = null;
+let downloadManager = null;
 let clipboardManager = null;
 
 // History management
 const historyFile = path.join(app.getPath('userData'), 'url-history.json');
-const MAX_HISTORY_ITEMS = 100;
+const MAX_HISTORY_ITEMS = 1000; // the History page shows all of it
 let historyCache = null;
 
 // Bookmarks management
@@ -365,6 +367,37 @@ function searchHistory(query) {
 function clearHistory() {
   saveHistory([]);
 }
+
+function deleteHistory(url) {
+  saveHistory(loadHistory().filter((item) => item.url !== url));
+  return loadHistory();
+}
+
+// Page zoom works on the guest webContents; the <webview> tag has no zoom API of its own.
+function zoomStep(contents, action) {
+  const level = contents.getZoomLevel();
+  contents.setZoomLevel(action === 'in' ? level + 0.5 : action === 'out' ? level - 0.5 : 0);
+  return contents.getZoomFactor();
+}
+
+// Ctrl+= / Ctrl+- / Ctrl+0 while a page has the focus: the host renderer never sees
+// those keys (they go to the guest), so they are handled here. preventDefault also
+// keeps the default menu's zoom accelerators from applying a second time.
+app.on('web-contents-created', (event, contents) => {
+  if (contents.getType() !== 'webview') return;
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !(input.control || input.meta)) return;
+    const action = input.key === '=' || input.key === '+' ? 'in'
+      : input.key === '-' ? 'out'
+      : input.key === '0' ? 'reset' : null;
+    if (!action) return;
+    event.preventDefault();
+    const factor = zoomStep(contents, action);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('zoom:changed', { webContentsId: contents.id, factor });
+    }
+  });
+});
 
 async function createWindow() {
   perf.mark('createWindow() - creating BrowserWindow');
@@ -535,6 +568,27 @@ function setupIpc() {
     clearHistory();
     return true;
   });
+
+  // History: delete one entry, returns the updated list
+  ipcMain.handle('history:delete', (event, url) => {
+    return deleteHistory(url);
+  });
+
+  // Zoom: apply to a guest webContents, returns the resulting zoom factor
+  ipcMain.handle('zoom:apply', (event, webContentsId, action) => {
+    const contents = webContents.fromId(webContentsId);
+    if (!contents || contents.isDestroyed()) return null;
+    return zoomStep(contents, action);
+  });
+
+  // Downloads (see downloads.js)
+  ipcMain.handle('downloads:list', () => downloadManager.list());
+  ipcMain.handle('downloads:pause', (event, id) => downloadManager.pause(id));
+  ipcMain.handle('downloads:resume', (event, id) => downloadManager.resume(id));
+  ipcMain.handle('downloads:cancel', (event, id) => downloadManager.cancel(id));
+  ipcMain.handle('downloads:open', (event, id) => downloadManager.open(id));
+  ipcMain.handle('downloads:show', (event, id) => downloadManager.showInFolder(id));
+  ipcMain.handle('downloads:remove', (event, id, deleteFile) => downloadManager.remove(id, deleteFile));
 
   // Bookmarks: Get all
   ipcMain.handle('bookmarks:getAll', () => {
@@ -746,9 +800,21 @@ app.whenReady().then(async () => {
   clipboardManager.setEnabled(connectionManager.getConfig().clipboardSync);
   perf.mark('ClipboardManager created');
 
+  // Downloads go to the system Downloads folder; the list lives in the renderer
+  downloadManager = new DownloadManager({
+    downloadsDir: () => app.getPath('downloads'),
+    openPath: (file) => shell.openPath(file),
+    showItemInFolder: (file) => shell.showItemInFolder(file),
+    removeFile: (file) => fs.promises.unlink(file)
+  });
+  downloadManager.on('changed', (list) => sendToRenderer('downloads:changed', list));
+  perf.mark('DownloadManager created');
+
   // Create window immediately (don't wait for ADB)
   const windowStart = Date.now();
   await createWindow();
+  // Every download in this session (webviews included) goes through the manager
+  downloadManager.attach(mainWindow.webContents.session);
   perf.mark(`createWindow() complete (${Date.now() - windowStart}ms)`);
   perf.summary(); // Log sync startup summary (window visible)
 

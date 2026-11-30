@@ -163,7 +163,8 @@ body {
   font-weight: 500;
 }
 
-/* Settings Button */
+/* Toolbar icon buttons: settings, history, downloads */
+.btn-tool,
 .btn-settings {
   display: flex;
   align-items: center;
@@ -178,9 +179,184 @@ body {
   transition: var(--transition);
 }
 
+.btn-tool:hover,
 .btn-settings:hover {
   background-color: var(--bg-hover);
   color: var(--text-primary);
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Downloads: badge on the toolbar button, list panel under the toolbar */
+.btn-downloads {
+  position: relative;
+}
+
+.downloads-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 4px;
+  border-radius: 7px;
+  background: var(--accent-primary);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+
+.downloads-panel {
+  position: fixed;
+  top: 48px;
+  right: 12px;
+  width: 380px;
+  max-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+  box-shadow: var(--shadow-md);
+  z-index: 2000;
+}
+
+.downloads-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.downloads-clear {
+  border: none;
+  background: none;
+  color: var(--accent-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.downloads-list {
+  overflow-y: auto;
+}
+
+.downloads-empty {
+  padding: 20px 12px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.download-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--bg-tertiary);
+}
+
+.download-item:last-child {
+  border-bottom: none;
+}
+
+.download-main {
+  min-width: 0;
+}
+
+.download-name {
+  font-size: 13px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.download-name.done {
+  color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.download-meta {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.download-meta.failed {
+  color: var(--error);
+}
+
+.download-progress {
+  grid-column: 1 / -1;
+  height: 3px;
+  border-radius: 2px;
+  background-color: var(--bg-tertiary);
+  overflow: hidden;
+}
+
+.download-progress > span {
+  display: block;
+  height: 100%;
+  background-color: var(--accent-primary);
+  transition: width 0.2s;
+}
+
+.download-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.download-btn {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 24px;
+  cursor: pointer;
+}
+
+.download-btn:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* Zoom level of the active tab, shown in the URL bar when it is not 100% */
+.zoom-indicator {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 11px;
+  background-color: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.zoom-indicator:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.url-bar input {
+  padding-right: 56px;
 }
 
 /* ========== TAB BAR (Chrome-style) ========== */

@@ -44,20 +44,22 @@ Browser -> adb forward (local 7890) -> Phone Proxy (remote 7890) -> Internet
 - `tunnel-probe.js` - Checks the tunnel is alive and the phone's proxy answers
 - `config-store.js` - Settings persisted to `<userData>/config.json` (validated)
 - `terminal.js` - Terminal sessions (any number of `adb shell` / SSH-over-forward shells, one shared SSH forward); emits `data`/`close`, index.js relays them
+- `downloads.js` - Every `will-download` goes to the system Downloads folder; tracked list with pause/resume/cancel/open/show; `changed` events
+- Page zoom lives in index.js (`zoomStep`): applied on guest webContents via IPC and by `before-input-event` for Ctrl+= / Ctrl+- / Ctrl+0 inside pages
 - `tray.js` - System tray integration
 
 **Renderer** (`src/renderer/`)
-- Multi-tab webview browser UI with a connection status chip and a tabbed terminal panel (one xterm per session, sessions keep running while hidden); `adb-status-page.html` (tunnel state, Connect/Disconnect, ADB download) and `new-tab-page.html` run in webviews and talk to the host via `console.log` messages
+- Multi-tab webview browser UI with a connection status chip, downloads panel, history page, per-tab zoom indicator and a tabbed terminal panel (one xterm per session, sessions keep running while hidden); `adb-status-page.html` (tunnel state, Connect/Disconnect, ADB download) and `new-tab-page.html` run in webviews and talk to the host via `console.log` messages
 
 **Tests** (`test/`)
-- `npm test`: adb forward/restart logic, tunnel probe, settings store, terminal sessions with a fake adb (node `assert`, no framework)
+- `npm test`: adb forward/restart logic, tunnel probe, settings store, terminal sessions with a fake adb, download manager with a fake DownloadItem (node `assert`, no framework)
 
 **Preload** (`src/preload/`)
 - IPC bridge between renderer and main process
 
 ## IPC Channels
 
-`adb:getDevices`, `adb:download`, `adb:retry`, `connection:connect`, `connection:disconnect`, `connection:getStatus`, `connection:probe`, `config:get`, `config:set`, `app:getVersion`, `terminal:create/write/resize/close` (by session id), `history:*`, `bookmarks:*`, `log:getPath`, `log:openFolder`, `log:clear`, `credentials:save/load/clear`
+`adb:getDevices`, `adb:download`, `adb:retry`, `connection:connect`, `connection:disconnect`, `connection:getStatus`, `connection:probe`, `config:get`, `config:set`, `app:getVersion`, `terminal:create/write/resize/close` (by session id), `downloads:list/pause/resume/cancel/open/show/remove`, `zoom:apply`, `history:delete`, `history:*`, `bookmarks:*`, `log:getPath`, `log:openFolder`, `log:clear`, `credentials:save/load/clear`
 
 ## Tech Stack
 

@@ -208,7 +208,7 @@
   <script>
     // Data will be injected by parent window
     window.bookmarks = [];
-    window.history = [];
+    window.__history = [];
     let editMode = false;
 
     // Persist bookmarks: send to host app via console.log protocol
@@ -298,7 +298,7 @@
     function renderHistory() {
       const list = document.getElementById('history-list');
       list.innerHTML = '';
-      const items = window.history || [];
+      const items = window.__history || [];
       if (!items.length) return;
       items.forEach(item => {
         const a = document.createElement('div');

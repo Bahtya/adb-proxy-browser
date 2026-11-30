@@ -14,6 +14,13 @@ const elements = {
   // Settings
   btnSettings: document.getElementById('btn-settings'),
   appVersionChip: document.getElementById('app-version-chip'),
+  btnHistory: document.getElementById('btn-history'),
+  btnDownloads: document.getElementById('btn-downloads'),
+  downloadsBadge: document.getElementById('downloads-badge'),
+  downloadsPanel: document.getElementById('downloads-panel'),
+  downloadsList: document.getElementById('downloads-list'),
+  btnClearDownloads: document.getElementById('btn-clear-downloads'),
+  zoomIndicator: document.getElementById('zoom-indicator'),
 
   // Modal
   settingsModal: document.getElementById('settings-modal'),
@@ -65,7 +72,9 @@ class URLHistory {
     if (!url || url === 'about:blank') return;
 
     try {
-      return await window.electronAPI.addHistory(url, title);
+      const history = await window.electronAPI.addHistory(url, title);
+      refreshHistoryTabs(history); // an open History page shows the new entry
+      return history;
     } catch (e) {
       console.warn('Failed to add URL history:', e);
     }
@@ -121,6 +130,11 @@ function normalizeTerminalMode(mode) {
   return mode === 'ssh' ? 'ssh' : 'adb';
 }
 
+// The bundles in lib/ are UMD: xterm.js exposes the class as window.Terminal, the fit
+// addon as window.FitAddon = { FitAddon }. Normalized by TerminalPanel.ensureXterm().
+let XtermTerminal = null;
+let XtermFitAddon = null;
+
 class TerminalSession {
   constructor(key, id, mode) {
     this.key = key;          // local tab key (stable before main has assigned an id)
@@ -140,7 +154,7 @@ class TerminalSession {
 
     this.wrapper = document.createElement('div');
     this.wrapper.className = 'terminal-session';
-    this.terminal = new Terminal({
+    this.terminal = new XtermTerminal({
       theme: TERMINAL_THEME,
       fontFamily: 'Consolas, "Courier New", monospace',
       fontSize: 14,
@@ -150,7 +164,7 @@ class TerminalSession {
       scrollback: TERMINAL_SCROLLBACK,
       allowProposedApi: true
     });
-    this.fitAddon = new FitAddon();
+    this.fitAddon = new XtermFitAddon();
     this.terminal.loadAddon(this.fitAddon);
     this.terminal.open(this.wrapper);
 
@@ -399,7 +413,10 @@ class TerminalPanel {
   async ensureXterm() {
     if (this.xtermReady) return;
     await loadXterm();
-    if (!window.Terminal || !window.FitAddon) {
+    XtermTerminal = window.Terminal && window.Terminal.Terminal ? window.Terminal.Terminal : window.Terminal;
+    XtermFitAddon = window.FitAddon && window.FitAddon.FitAddon ? window.FitAddon.FitAddon : window.FitAddon;
+    if (typeof XtermTerminal !== 'function' || typeof XtermFitAddon !== 'function') {
+      XtermTerminal = XtermFitAddon = null;
       throw new Error('xterm.js failed to load');
     }
     this.xtermReady = true;
@@ -964,7 +981,7 @@ function loadNewTabPage(webview) {
       ]);
       await webview.executeJavaScript(`
         window.bookmarks = ${JSON.stringify(bookmarks)};
-        window.history = ${JSON.stringify((history || []).slice(0, 8))};
+        window.__history = ${JSON.stringify((history || []).slice(0, 8))};
         if (typeof renderBookmarks === 'function') renderBookmarks();
         if (typeof renderHistory === 'function') renderHistory();
       `);
@@ -974,20 +991,47 @@ function loadNewTabPage(webview) {
   });
 }
 
-// Toolbar status chip: one ADB status page tab, reused. Goes by the live URL, since
-// a tab created as the status page may since have navigated elsewhere (tab.url is
-// only the URL it was created with).
-function openStatusPage() {
+// Our own pages that get a dedicated tab: 'adb-status' and 'history' (see INTERNAL_PAGES)
+const INTERNAL_PAGES = { 'adb-status': 'adb-status-page.html', history: 'history-page.html' };
+
+// One tab per internal page, reused. Goes by the live URL, since a tab created as
+// one of ours may since have navigated elsewhere (tab.url is only what it was
+// created with).
+function openInternalPage(kind) {
   for (const [id, tab] of tabManager.tabs) {
     const url = tab.webview.getURL();
-    const isOpen = url.includes('adb-status-page.html') || (tab.url === 'adb-status' && !url);
+    const isOpen = url.includes(INTERNAL_PAGES[kind]) || (tab.url === kind && !url);
     if (isOpen) {
       tabManager.switchTab(id);
-      pushAdbStatusToWebview(tab.webview);
+      pushPageData(tab.webview, kind);
       return;
     }
   }
-  tabManager.createTab('adb-status');
+  tabManager.createTab(kind);
+}
+
+// Data for our pages: the status page gets the tunnel snapshot, the history page the list
+function pushPageData(webview, kind, history) {
+  if (kind === 'adb-status') {
+    pushAdbStatusToWebview(webview);
+  } else {
+    pushHistoryToWebview(webview, history);
+  }
+}
+
+function pushHistoryToWebview(webview, history) {
+  const send = (list) => webview.executeJavaScript(`window.setHistory(${JSON.stringify(list || [])})`).catch(() => {});
+  if (history) {
+    send(history);
+  } else {
+    window.electronAPI.getHistory().then(send).catch(() => {});
+  }
+}
+
+function refreshHistoryTabs(history) {
+  tabManager.tabs.forEach((tab) => {
+    if (tab.webview.getURL().includes(INTERNAL_PAGES.history)) pushHistoryToWebview(tab.webview, history);
+  });
 }
 
 // xterm.js (~0.5 MB) and the fit addon, loaded on first terminal use
@@ -1222,6 +1266,17 @@ class TabManager {
         } catch (err) {
           console.error('[ADB Config] Failed to parse:', err);
         }
+        return;
+      }
+      // History page
+      if (message.startsWith('__HISTORY_DELETE__:')) {
+        window.electronAPI.deleteHistory(message.substring('__HISTORY_DELETE__:'.length))
+          .then(refreshHistoryTabs).catch((err) => console.error('[History] Delete failed:', err));
+        return;
+      }
+      if (message === '__HISTORY_CLEAR__') {
+        window.electronAPI.clearHistory()
+          .then(() => refreshHistoryTabs([])).catch((err) => console.error('[History] Clear failed:', err));
       }
     });
 
@@ -1296,7 +1351,8 @@ class TabManager {
     this.tabs.set(tabId, {
       element: tabElement,
       webview: webview,
-      url: url
+      url: url,
+      zoomFactor: 1
     });
 
     this.activeTabId = tabId;
@@ -1316,11 +1372,11 @@ class TabManager {
     // Load URL directly, or show new-tab page for blank tabs
     if (url && url !== 'about:blank') {
       // Check if it's the ADB status page URL
-      if (url === 'adb-status') {
-        webview.src = newTabUrl('adb-status-page.html');
+      if (INTERNAL_PAGES[url]) {
+        webview.src = newTabUrl(INTERNAL_PAGES[url]);
         webview.addEventListener('dom-ready', function onDomReady() {
           webview.removeEventListener('dom-ready', onDomReady);
-          pushAdbStatusToWebview(webview);
+          pushPageData(webview, url);
         });
       } else {
         webview.src = url;
@@ -1393,6 +1449,7 @@ class TabManager {
 
     // Update navigation buttons
     this.updateNavigationButtons(tab.webview);
+    updateZoomIndicator();
   }
 
   updateTabTitle(tabId, title) {
@@ -1715,6 +1772,8 @@ let state = {
   devices: [],
   adbError: null,
   adbDownload: null,   // progress % while "Auto Download" is running, else null
+  downloads: [],       // mirror of the main-process download list
+  downloadsOpen: false,
   autoConnecting: false,
   probeInFlight: false,
   probePhase: 'idle',
@@ -1737,8 +1796,10 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// A macrotask, not requestAnimationFrame: rAF stops when the window is hidden to the
+// tray or covered by another window, and reconnects must not stall with it.
 function yieldToBrowser() {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 function setProbeState(phase = 'idle', message = '') {
@@ -1788,6 +1849,24 @@ async function init() {
     state.adbError = error;
     updateDeviceUI();
     updateTunnelStatusUI();
+  });
+
+  // Downloads list and page zoom come from the main process
+  window.electronAPI.onDownloadsChanged((list) => {
+    state.downloads = list || [];
+    renderDownloads();
+  });
+  try {
+    state.downloads = await window.electronAPI.getDownloads();
+  } catch (err) {
+    console.warn('Failed to list downloads:', err);
+  }
+  window.electronAPI.onZoomChanged(({ webContentsId, factor }) => {
+    for (const tab of tabManager.tabs.values()) {
+      if (webContentsIdOf(tab.webview) !== webContentsId) continue;
+      tab.zoomFactor = factor;
+      if (tab.webview === tabManager.getActiveWebview()) updateZoomIndicator();
+    }
   });
 
   // "Auto Download" progress (rendered on the ADB status page)
@@ -2098,7 +2177,17 @@ function setupEventListeners() {
   });
 
   // Connection status chip - show the ADB status page (one tab, reused)
-  elements.connectionStatus.addEventListener('click', openStatusPage);
+  elements.connectionStatus.addEventListener('click', () => openInternalPage('adb-status'));
+  elements.btnHistory.addEventListener('click', () => openInternalPage('history'));
+  elements.btnDownloads.addEventListener('click', () => toggleDownloads());
+  elements.btnClearDownloads.addEventListener('click', clearFinishedDownloads);
+  elements.zoomIndicator.addEventListener('click', () => zoomActive('reset'));
+  // Clicking anywhere else closes the downloads panel
+  document.addEventListener('click', (e) => {
+    if (state.downloadsOpen && !elements.downloadsPanel.contains(e.target) && !elements.btnDownloads.contains(e.target)) {
+      toggleDownloads(false);
+    }
+  });
 
   // Settings
   elements.btnSettings.addEventListener('click', openSettings);
@@ -2212,6 +2301,19 @@ function setupEventListeners() {
       }
       // Context menu closes are handled in showContextMenu
     }
+    // Zoom, while the host chrome has the focus (inside a page the main process handles it)
+    else if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) {
+      e.preventDefault();
+      zoomActive('in');
+    }
+    else if ((e.ctrlKey || e.metaKey) && e.key === '-') {
+      e.preventDefault();
+      zoomActive('out');
+    }
+    else if ((e.ctrlKey || e.metaKey) && e.key === '0') {
+      e.preventDefault();
+      zoomActive('reset');
+    }
     // Ctrl+L: Focus address bar
     else if ((e.ctrlKey || e.metaKey) && e.key === 'l') {
       e.preventDefault();
@@ -2280,6 +2382,140 @@ async function navigate(url) {
     // Navigate in current tab
     tabManager.navigate(url);
   }
+}
+
+// ---- Downloads (list kept in main, see downloads.js) ----
+function formatBytes(bytes) {
+  if (!bytes || bytes < 0) return '';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
+}
+
+function toggleDownloads(force) {
+  state.downloadsOpen = typeof force === 'boolean' ? force : !state.downloadsOpen;
+  elements.downloadsPanel.classList.toggle('hidden', !state.downloadsOpen);
+  renderDownloads();
+}
+
+async function clearFinishedDownloads() {
+  for (const item of state.downloads.filter((d) => d.state !== 'progressing' && d.state !== 'paused')) {
+    await window.electronAPI.removeDownload(item.id, false).catch(() => {});
+  }
+}
+
+function renderDownloads() {
+  const list = state.downloads;
+  const running = list.filter((d) => d.state === 'progressing' || d.state === 'paused').length;
+  elements.downloadsBadge.textContent = String(running);
+  elements.downloadsBadge.classList.toggle('hidden', running === 0);
+  elements.btnDownloads.classList.toggle('active', state.downloadsOpen);
+  if (!state.downloadsOpen) return;
+
+  const container = elements.downloadsList;
+  container.innerHTML = '';
+  if (list.length === 0) {
+    container.innerHTML = '<div class="downloads-empty">No downloads yet</div>';
+    return;
+  }
+  for (const item of list) container.appendChild(renderDownloadItem(item));
+}
+
+function renderDownloadItem(item) {
+  const live = item.state === 'progressing' || item.state === 'paused';
+  const failed = item.state === 'cancelled' || item.state === 'interrupted';
+  const percent = item.total ? Math.min(100, Math.round((item.received / item.total) * 100)) : null;
+
+  const row = document.createElement('div');
+  row.className = 'download-item';
+
+  const main = document.createElement('div');
+  main.className = 'download-main';
+  const name = document.createElement('div');
+  name.className = `download-name${item.state === 'completed' ? ' done' : ''}`;
+  name.textContent = item.filename;
+  name.title = item.path || item.url;
+  if (item.state === 'completed') {
+    name.addEventListener('click', () => window.electronAPI.openDownload(item.id).catch(() => {}));
+  }
+  const meta = document.createElement('div');
+  meta.className = `download-meta${failed ? ' failed' : ''}`;
+  meta.title = item.url;
+  const size = `${formatBytes(item.received)}${item.total ? ` of ${formatBytes(item.total)}` : ''}`;
+  meta.textContent = item.state === 'completed' ? `Completed · ${formatBytes(item.received)}`
+    : item.state === 'cancelled' ? 'Cancelled'
+    : item.state === 'interrupted' ? 'Failed'
+    : item.state === 'paused' ? `Paused · ${size}`
+    : `${size}${percent !== null ? ` · ${percent}%` : ''}`;
+  main.appendChild(name);
+  main.appendChild(meta);
+  row.appendChild(main);
+
+  const actions = document.createElement('div');
+  actions.className = 'download-actions';
+  const button = (label, title, fn) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'download-btn';
+    btn.textContent = label;
+    btn.title = title;
+    btn.addEventListener('click', fn);
+    return btn;
+  };
+  if (item.state === 'progressing') actions.appendChild(button('⏸', 'Pause', () => window.electronAPI.pauseDownload(item.id)));
+  if (item.state === 'paused') actions.appendChild(button('▶', 'Resume', () => window.electronAPI.resumeDownload(item.id)));
+  if (live) {
+    actions.appendChild(button('✕', 'Cancel download', () => window.electronAPI.cancelDownload(item.id)));
+  } else {
+    if (item.state === 'completed') {
+      actions.appendChild(button('📂', 'Show in folder', () => window.electronAPI.showDownload(item.id)));
+      actions.appendChild(button('🗑', 'Delete file', () => window.electronAPI.removeDownload(item.id, true)));
+    }
+    actions.appendChild(button('✕', 'Remove from list', () => window.electronAPI.removeDownload(item.id, false)));
+  }
+  row.appendChild(actions);
+
+  if (live && percent !== null) {
+    const bar = document.createElement('div');
+    bar.className = 'download-progress';
+    const fill = document.createElement('span');
+    fill.style.width = `${percent}%`;
+    bar.appendChild(fill);
+    row.appendChild(bar);
+  }
+  return row;
+}
+
+// ---- Zoom (the guest webContents zooms; main applies it, we show the number) ----
+function webContentsIdOf(webview) {
+  try {
+    return typeof webview.getWebContentsId === 'function' ? webview.getWebContentsId() : null;
+  } catch (e) {
+    return null; // not attached yet
+  }
+}
+
+function zoomActive(action) {
+  const tab = tabManager.tabs.get(tabManager.activeTabId);
+  const webContentsId = tab && webContentsIdOf(tab.webview);
+  if (!webContentsId) return;
+  window.electronAPI.zoomApply(webContentsId, action).then((factor) => {
+    if (!factor) return;
+    tab.zoomFactor = factor;
+    updateZoomIndicator();
+  }).catch(() => {});
+}
+
+function updateZoomIndicator() {
+  const tab = tabManager.tabs.get(tabManager.activeTabId);
+  const factor = tab ? tab.zoomFactor : 1;
+  elements.zoomIndicator.textContent = `${Math.round(factor * 100)}%`;
+  elements.zoomIndicator.classList.toggle('hidden', !tab || Math.abs(factor - 1) < 0.001);
 }
 
 // Show URL suggestions

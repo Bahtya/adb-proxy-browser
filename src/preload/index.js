@@ -28,6 +28,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
   addHistory: (url, title) => ipcRenderer.invoke('history:add', url, title),
   searchHistory: (query) => ipcRenderer.invoke('history:search', query),
   clearHistory: () => ipcRenderer.invoke('history:clear'),
+  deleteHistory: (url) => ipcRenderer.invoke('history:delete', url),
+
+  // Page zoom (per webview, addressed by its webContents id)
+  zoomApply: (webContentsId, action) => ipcRenderer.invoke('zoom:apply', webContentsId, action),
+  onZoomChanged: (callback) => ipcRenderer.on('zoom:changed', (event, info) => callback(info)),
+
+  // Downloads
+  getDownloads: () => ipcRenderer.invoke('downloads:list'),
+  pauseDownload: (id) => ipcRenderer.invoke('downloads:pause', id),
+  resumeDownload: (id) => ipcRenderer.invoke('downloads:resume', id),
+  cancelDownload: (id) => ipcRenderer.invoke('downloads:cancel', id),
+  openDownload: (id) => ipcRenderer.invoke('downloads:open', id),
+  showDownload: (id) => ipcRenderer.invoke('downloads:show', id),
+  removeDownload: (id, deleteFile) => ipcRenderer.invoke('downloads:remove', id, deleteFile),
+  onDownloadsChanged: (callback) => ipcRenderer.on('downloads:changed', (event, list) => callback(list)),
 
   // Bookmarks
   getBookmarks: () => ipcRenderer.invoke('bookmarks:getAll'),
