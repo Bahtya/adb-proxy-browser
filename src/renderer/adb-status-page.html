@@ -63,6 +63,7 @@
     }
     .btn-adb:hover { background: #e8f0fe; }
     .btn-adb + .btn-adb { color: #5f6368; }
+    .setting-hint { font-size: 12px; color: #5f6368; line-height: 1.4; }
 
     .control-panel {
       display: flex;
@@ -290,6 +291,10 @@
           <option value="socks5">SOCKS5</option>
         </select>
       </div>
+      <div class="setting-row">
+        <span class="setting-hint">Enter or clicking away applies a field; a connected tunnel reconnects with the new ports.</span>
+        <button class="btn-adb" id="btn-apply-config" type="button">Apply</button>
+      </div>
     </div>
 
     <div class="instructions">
@@ -342,6 +347,8 @@
     proxyPort.addEventListener('change', saveConfig);
     remotePort.addEventListener('change', saveConfig);
     proxyType.addEventListener('change', saveConfig);
+    // Explicit button for discoverability; does exactly what the change events do
+    document.getElementById('btn-apply-config').onclick = saveConfig;
 
     // Called by parent to push state updates
     function esc(text) {

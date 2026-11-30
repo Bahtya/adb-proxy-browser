@@ -2221,6 +2221,16 @@ function setupEventListeners() {
   window.electronAPI.onStatusChanged((status) => {
     state.connected = status.connected;
     state.tunnelAlive = status.connected;
+    // A connect from the tray menu does not go through autoConnect(); record what
+    // main says is live so a later port change knows the tunnel has to be rebuilt.
+    if (status.connected && !state.activeTunnelConfig) {
+      state.activeTunnelConfig = {
+        localPort: status.localPort,
+        remotePort: status.remotePort,
+        proxyType: status.proxyType,
+        deviceId: status.deviceId || ''
+      };
+    }
     updateConnectionUI();
     updateTunnelStatusUI();
   });
@@ -2670,13 +2680,11 @@ async function persistConfig() {
       (active.deviceId || '') !== (state.config.deviceId || ''))
   ) {
     state.manuallyDisconnected = false;
-    try {
-      await window.electronAPI.disconnect();
-      state.connected = false;
-      state.tunnelAlive = false;
-    } catch (e) {
-      console.error('Reconnect disconnect failed:', e);
-    }
+    // No explicit disconnect: that would flip the browser to direct for the ~1s the
+    // forward is rebuilt. connect() in main tears the old forward down with the
+    // proxy left pointing at the (now dead) old port, i.e. fail closed like a drop.
+    state.connected = false;
+    state.tunnelAlive = false;
     autoConnect();
   }
 }
