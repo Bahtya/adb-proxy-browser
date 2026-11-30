@@ -199,8 +199,46 @@ async function keysDispatchAsCdpWants() {
   await assert.rejects(() => keys.press(t, 'Control+notakey'), /isn't a key this knows/);
 }
 
+async function stopDropsIdleConnections() {
+  // Electron 28 runs Node 18, whose server.close() waits for idle keep-alive connections
+  const server = createMcpServer({ version: 't' });
+  const port = Number((await server.start(0)).split(':')[2]);
+  const agent = new http.Agent({ keepAlive: true });
+  await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/status', agent }, (res) => { res.resume(); res.on('end', resolve); });
+    req.on('error', reject);
+    req.end();
+  });
+  const t0 = Date.now();
+  await server.stop();
+  agent.destroy();
+  assert.ok(Date.now() - t0 < 1000, `stop() took ${Date.now() - t0}ms with an idle keep-alive connection`);
+}
+
+async function appScreenshotAndSync() {
+  let synced = 0;
+  appTools.setContext({
+    connectionManager: () => ({ setConfig: () => {}, getConfig: () => ({ mcpEnabled: false }) }),
+    syncMcp: () => { synced++; },
+    hostScreenshot: async () => ({ isEmpty: () => true, toPNG: () => Buffer.from('') })
+  });
+  const empty = await appTools.run('app_screenshot', {});
+  assert.strictEqual(empty.isError, true);
+  assert.ok(empty.content[0].text.startsWith('SCREENSHOT_FAILED'));
+  appTools.setContext({ hostScreenshot: async () => ({ isEmpty: () => false, toPNG: () => Buffer.from('png') }) });
+  const shot = await appTools.run('app_screenshot', {});
+  assert.strictEqual(shot.content[0].type, 'image');
+  assert.strictEqual(Buffer.from(shot.content[0].data, 'base64').toString(), 'png');
+  // a setting changed through the tool reaches the server
+  appTools.setContext({ connectionManager: () => ({ setConfig: () => {}, getConfig: () => ({}) }), syncMcp: () => { synced++; } });
+  await appTools.run('app_config_set', { localPort: 7891 });
+  assert.strictEqual(synced, 1, 'config_set syncs the MCP server');
+}
+
 const tests = {
   serverSpeaksMcp,
+  stopDropsIdleConnections,
+  appScreenshotAndSync,
   unfoldSeparatesTheAction,
   snapshotGivesStableRefs,
   keysDispatchAsCdpWants

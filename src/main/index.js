@@ -432,7 +432,7 @@ function setupMcp() {
   cdp.setWebContentsLookup((id) => webContents.fromId(id));
   browserTools.setTabs({
     list: () => requestRenderer('tabs.list'),
-    create: (url, opts) => requestRenderer('tabs.create', { url, active: !opts || opts.active !== false }),
+    create: (url, opts) => requestRenderer('tabs.create', { url, active: !opts || opts.active !== false }, 15000),
     select: (id) => requestRenderer('tabs.select', { id }),
     close: (id) => requestRenderer('tabs.close', { id })
   });
@@ -444,6 +444,7 @@ function setupMcp() {
     probeTunnel,
     logFile,
     runAdb: (args) => connectionManager.adbManager.runAdb(args),
+    syncMcp: () => setTimeout(() => syncMcpServer(), 200),
     zoom: (id, action) => {
       const contents = webContents.fromId(Number(id));
       return contents && !contents.isDestroyed() ? zoomStep(contents, action) : null;
@@ -459,7 +460,7 @@ function setupMcp() {
       return mainWindow.webContents.executeJavaScript(fn ? `(${script})()` : String(script), true);
     },
     hostScreenshot: async () => {
-      if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isHidden() || mainWindow.webContents.isCaptured()) return null;
+      if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isHidden()) return null;
       return mainWindow.webContents.capturePage();
     }
   });

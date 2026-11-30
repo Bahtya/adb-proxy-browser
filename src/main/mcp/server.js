@@ -231,7 +231,11 @@ function createMcpServer({ version }) {
     const s = server;
     server = null;
     origin = "";
-    await new Promise((resolve) => s.close(() => resolve()));
+    await new Promise((resolve) => {
+      // Electron 28 runs Node 18, whose close() waits for idle keep-alive connections
+      if (typeof s.closeAllConnections === "function") s.closeAllConnections();
+      s.close(() => resolve());
+    });
   }
 
   return { start, stop, get origin() { return origin; }, get listening() { return !!server; } };

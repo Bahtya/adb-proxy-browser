@@ -53,6 +53,7 @@ const TOOLS = {
     if (!args || typeof args !== "object" || Object.keys(args).length === 0) throw new Error("BAD_ARGS: a settings object is needed, e.g. {localPort: 7891}");
     const { action, ...config } = args; // action is the unfold key, not a setting
     ctx.connectionManager().setConfig(config);
+    if (ctx.syncMcp) ctx.syncMcp();
     return ok(ctx.connectionManager().getConfig());
   },
 
@@ -140,8 +141,7 @@ const TOOLS = {
 
   async app_screenshot(args) {
     const image = await ctx.hostScreenshot();
-    if (!image) return fail("SCREENSHOT_FAILED: the window is hidden or not drawn; show it and try again");
-    const png = args.png !== false;
+    if (!image || image.isEmpty()) return fail("SCREENSHOT_FAILED: the window is hidden or not drawn; show it and try again");
     return { content: [{ type: "image", data: image.toPNG().toString("base64"), mimeType: "image/png" }, text("the app window")] };
   },
 

@@ -176,12 +176,14 @@ async function act(t, what, fn, el = null, press = false) {
   await human.pace(t);
   t.sentInput = false;
   let saidText;
+  let over = false;
   try {
-    const p = fn();
+    const p = fn().finally(() => { over = true; });
     p.catch(() => {});
+    // a dialog opening mid-action is reported at once; otherwise this ends with the action
     saidText = await Promise.race([
       p,
-      (async () => { while (!t.dialog) await sleep(100); return ""; })(),
+      (async () => { while (!t.dialog && !over) await sleep(100); return ""; })(),
     ]);
   } catch (e) {
     // the page went away under an action already under way: what it did
