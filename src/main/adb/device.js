@@ -5,6 +5,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const { getBundledAdbPath } = require('./download');
+const { isNetworkAdbSerial } = require('../network-lock');
 
 const ADB_SERVER_PORT = 5037;
 const HEALTH_CHECK_INTERVAL = 5000;
@@ -467,6 +468,15 @@ class DeviceManager extends EventEmitter {
         return this.devices;
       }
     }
+
+    // USB-only ADB lockdown: drop wireless/TCP-IP ADB endpoints (e.g. 192.168.x.x:5555)
+    devices = (devices || []).filter((d) => {
+      if (isNetworkAdbSerial(d.id)) {
+        console.warn(`[ADB] Ignoring network/wireless ADB device under USB-only lock: ${d.id}`);
+        return false;
+      }
+      return true;
+    });
 
     // Announce only on change: the health-check poll calls this every few seconds.
     const sig = devices.map(d => `${d.id}:${d.type}`).join(',');

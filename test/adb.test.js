@@ -180,7 +180,11 @@ async function extractZipRoundTrip() {
   fs.mkdirSync(layout, { recursive: true });
   fs.writeFileSync(path.join(layout, 'adb'), '#!/bin/sh\n');
   const zipPath = path.join(work, 'platform-tools.zip');
-  execFileSync('zip', ['-qr', zipPath, 'platform-tools'], { cwd: path.join(work, 'src') });
+  if (process.platform === 'win32') {
+    execFileSync('tar', ['-a', '-cf', zipPath, 'platform-tools'], { cwd: path.join(work, 'src') });
+  } else {
+    execFileSync('zip', ['-qr', zipPath, 'platform-tools'], { cwd: path.join(work, 'src') });
+  }
 
   // targetDir mirrors the caller: <parent>/platform-tools
   const targetDir = path.join(work, 'out', 'platform-tools');

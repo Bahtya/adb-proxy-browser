@@ -1,9 +1,16 @@
 const { spawn } = require('child_process');
+const { isNetworkAdbSerial, createLockError } = require('../network-lock');
 
 class PortForwarder {
   constructor(adbPath) {
     this.adbPath = adbPath;
     this.activeForwards = new Map(); // deviceId -> [{localPort, remotePort}]
+  }
+
+  hasActiveForward(deviceId, localPort) {
+    if (!deviceId || !Number.isInteger(localPort)) return false;
+    const forwards = this.activeForwards.get(deviceId);
+    return Boolean(forwards && forwards.some((f) => f.localPort === localPort));
   }
 
   _upsertTrackedForward(deviceId, localPort, remotePort) {
@@ -90,6 +97,9 @@ class PortForwarder {
   async forward(deviceId, localPort, remotePort) {
     if (!this.adbPath) {
       throw new Error('ADB binary path not initialized');
+    }
+    if (isNetworkAdbSerial(deviceId)) {
+      throw createLockError(`Wireless/network ADB device "${deviceId}" is prohibited; connect via USB.`);
     }
 
     const localEndpoint = `tcp:${localPort}`;

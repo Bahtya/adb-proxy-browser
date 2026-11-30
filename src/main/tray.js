@@ -29,6 +29,15 @@ class TrayManager {
     this.tray = new Tray(icon);
     this.tray.setToolTip('ADB Proxy Browser');
 
+    const showMainWindow = () => {
+      if (!this.mainWindow || this.mainWindow.isDestroyed()) return;
+      if (this.mainWindow.isMinimized()) this.mainWindow.restore();
+      this.mainWindow.show();
+      this.mainWindow.focus();
+    };
+    this.tray.on('click', showMainWindow);
+    this.tray.on('double-click', showMainWindow);
+
     this.updateMenu();
   }
 
@@ -48,18 +57,24 @@ class TrayManager {
       {
         label: connected ? 'Disconnect' : 'Connect',
         click: async () => {
-          if (connected) {
-            await this.connectionManager.disconnect();
-          } else {
-            await this.connectionManager.connect();
+          try {
+            if (connected) {
+              await this.connectionManager.disconnect();
+            } else {
+              await this.connectionManager.connect();
+            }
+          } catch (err) {
+            console.error('[Tray] Connection toggle failed:', err.message);
+          } finally {
+            this.updateMenu();
           }
-          this.updateMenu();
         }
       },
       {
         label: 'Show Window',
         click: () => {
-          if (this.mainWindow) {
+          if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+            if (this.mainWindow.isMinimized()) this.mainWindow.restore();
             this.mainWindow.show();
             this.mainWindow.focus();
           }

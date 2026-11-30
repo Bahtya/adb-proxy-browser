@@ -6,187 +6,81 @@
   <title>Statistics</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
+    body[data-theme="dark"] {
+      --bg: #11141B; --surface: #171B24; --elevated: #1E2430;
+      --border: rgba(255, 255, 255, 0.08); --text: #F4F6FA; --text-2: #8B95A7; --text-3: #566073;
+      --accent: #3B82F6; --emerald: #10B981; --rose: #EF4444;
+    }
+    body[data-theme="light"] {
+      --bg: #F7F9FC; --surface: #FFFFFF; --elevated: #EFF3F8;
+      --border: rgba(15, 23, 42, 0.08); --text: #0F172A; --text-2: #64748B; --text-3: #94A3B8;
+      --accent: #2563EB; --emerald: #059669; --rose: #DC2626;
+    }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #f8f9fa;
-      color: #202124;
-      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh;
     }
-    .page { max-width: 900px; margin: 0 auto; padding: 32px 24px; }
-    .toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-    .toolbar h1 { font-size: 20px; font-weight: 500; }
-    .toolbar .updated { font-size: 12px; color: #5f6368; margin-left: 12px; }
-    .btn-reset {
-      padding: 8px 14px; border: 1px solid #dadce0; border-radius: 8px;
-      background: #fff; color: #3c4043; font-size: 13px; cursor: pointer;
-    }
-    .btn-reset:hover { background: #f1f3f4; }
-    h2 {
-      font-size: 13px; font-weight: 500; color: #5f6368;
-      text-transform: uppercase; letter-spacing: 0.5px; margin: 22px 0 8px;
-    }
-    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
-    .card { background: #fff; border: 1px solid #e8eaed; border-radius: 12px; padding: 14px 16px; }
-    .card .label { font-size: 11px; color: #5f6368; text-transform: uppercase; letter-spacing: 0.5px; }
-    .card .value { font-size: 22px; font-weight: 500; margin-top: 4px; font-variant-numeric: tabular-nums; }
-    .card .sub { font-size: 11px; color: #5f6368; margin-top: 2px; }
-    .card.error .value { color: #d93025; }
-    .panel { background: #fff; border: 1px solid #e8eaed; border-radius: 12px; padding: 16px 20px; }
-    .row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 13px; border-bottom: 1px solid #f1f3f4; }
-    .row:last-child { border-bottom: none; }
-    .row .k { color: #5f6368; }
-    .row .v { text-align: right; font-variant-numeric: tabular-nums; word-break: break-all; }
-    .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-    .badge.on { background: rgba(30, 142, 62, 0.14); color: #1e8e3e; }
-    .badge.off { background: rgba(95, 99, 104, 0.14); color: #5f6368; }
-    .badge.err { background: rgba(217, 48, 37, 0.14); color: #d93025; }
-    .spark { display: flex; align-items: flex-end; gap: 2px; height: 48px; margin: 8px 0 2px; }
-    .spark div { flex: 1; background: #1a73e8; border-radius: 2px 2px 0 0; min-height: 2px; }
-    .spark div.bad { background: #d93025; }
-    .spark div.socks-bad { background: #f9ab00; }
-    .hint { font-size: 11px; color: #5f6368; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th { text-align: left; font-size: 11px; color: #5f6368; text-transform: uppercase; letter-spacing: 0.5px; padding: 6px 4px; border-bottom: 1px solid #e8eaed; }
-    td { padding: 6px 4px; border-bottom: 1px solid #f1f3f4; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    td.host { white-space: normal; word-break: break-all; }
-    th.r, td.r { text-align: right; }
-    .bars .row { align-items: center; }
-    .bar { height: 6px; background: #e8eaed; border-radius: 3px; flex: 1; margin: 0 10px; overflow: hidden; }
-    .bar > span { display: block; height: 100%; background: #1a73e8; }
-    .empty { font-size: 13px; color: #9aa0a6; padding: 8px 0; }
+    .mono { font-family: 'Cascadia Code', Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .page { max-width: 860px; margin: 0 auto; padding: 28px 24px; display: flex; flex-direction: column; gap: 16px; }
+    .head { display: flex; align-items: center; justify-content: space-between; }
+    .head h1 { font-size: 16px; font-weight: 600; }
+    .btn-reset { padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12px; cursor: pointer; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .card { padding: 14px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+    .label { font-size: 11px; color: var(--text-2); }
+    .val { font-size: 20px; font-weight: 600; margin-top: 4px; }
+    .sub { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+    .host-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 12px; }
+    .bar { flex: 1; height: 4px; border-radius: 99px; background: var(--elevated); overflow: hidden; }
+    .bar > span { display: block; height: 100%; background: var(--accent); }
+    .empty { font-size: 12px; color: var(--text-3); padding: 16px 0; text-align: center; }
   </style>
 </head>
-<body>
+<body data-theme="dark">
   <div class="page">
-    <div class="toolbar">
-      <h1>Statistics <span class="updated" id="updated"></span></h1>
-      <button class="btn-reset" id="btn-reset" type="button" title="Reset the traffic counters">Reset counters</button>
+    <div class="head">
+      <h1>Statistics</h1>
+      <button class="btn-reset" id="btn-reset" type="button">Reset</button>
     </div>
-
-    <h2>Traffic <span class="hint">(since reset, through the browser's proxy session)</span></h2>
-    <div class="cards" id="traffic-cards"></div>
-
-    <h2>Per minute <span class="hint">(last 30 minutes)</span></h2>
-    <div class="panel bars" id="minutes"></div>
-
-    <h2>Tunnel</h2>
-    <div class="panel" id="tunnel"></div>
-
-    <h2>Top hosts</h2>
-    <div class="panel" id="hosts"></div>
-
-    <h2>Sessions</h2>
-    <div class="panel" id="sessions"></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="card" id="hosts"></div>
   </div>
-
   <script>
-    // Host pushes the data with window.setStats(data); we talk back over console.log
-    // (handled in app.js): __STATS_RESET__.
-    window.setStats = function (data) { window.__stats = data; render(); };
     window.__stats = null;
-
-    function esc(text) {
-      return String(text == null ? '' : text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    }
-
-    function bytes(n) {
+    window.setTheme = (t) => document.body.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+    window.setStats = (d) => { window.__stats = d; render(); };
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+    function fmtBytes(n) {
       if (!n || n < 0) return '0 B';
-      const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-      let v = n, i = 0;
-      while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-      return (i === 0 ? v : v.toFixed(1)) + ' ' + units[i];
+      const u = ['B', 'KB', 'MB', 'GB', 'TB']; let v = n, i = 0;
+      while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+      return (i === 0 ? v : v.toFixed(1)) + ' ' + u[i];
     }
-
-    function duration(ms) {
-      if (!ms || ms < 0) return '—';
-      const s = Math.floor(ms / 1000);
-      const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
-      if (d) return d + 'd ' + h + 'h';
-      if (h) return h + 'h ' + m + 'm';
-      if (m) return m + 'm ' + (s % 60) + 's';
-      return s + 's';
-    }
-
-    function clock(ts) {
-      return ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
-    }
-
-    function badge(text, cls) { return '<span class="badge ' + cls + '">' + esc(text) + '</span>'; }
-
     function render() {
       const d = window.__stats;
-      if (!d) return;
-      document.getElementById('updated').textContent = 'updated ' + clock(Date.now());
-      renderTraffic(d.traffic);
-      renderMinutes(d.traffic);
-      renderTunnel(d);
-      renderHosts(d.traffic);
-      renderSessions(d);
-    }
-
-    function renderTraffic(t) {
-      const m = t.thisMinute || {};
-      const cards = [
-        ['Requests', t.requests, t.cacheHits + ' from cache'],
-        ['Errors', t.errors, t.requests ? ((t.errors / t.requests) * 100).toFixed(1) + '% of requests' : '', t.errors > 0],
-        ['Downloaded', bytes(t.bytesDown), '↑ ' + bytes(t.bytesUp) + ' uploaded'],
-        ['This minute', m.requests || 0, '↓ ' + bytes(m.bytesDown) + ' · ↑ ' + bytes(m.bytesUp)],
-        ['Counting for', duration(t.uptimeMs), 'since ' + clock(t.startedAt)]
-      ];
-      document.getElementById('traffic-cards').innerHTML = cards.map(([label, value, sub, err]) =>
-        '<div class="card' + (err ? ' error' : '') + '"><div class="label">' + esc(label) + '</div><div class="value">' + esc(value) +
-        '</div>' + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div>').join('');
-    }
-
-    function renderMinutes(t) {
-      const el = document.getElementById('minutes');
-      const minutes = (t.minutes || []).slice(-30);
-      if (!minutes.length) { el.innerHTML = '<div class="empty">No requests yet this session.</div>'; return; }
-      const max = Math.max(1, ...minutes.map((m) => m.bytesDown));
-      el.innerHTML = minutes.map((m) => {
-        const label = new Date(m.minute).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        return '<div class="row"><span class="k" style="width: 52px; flex-shrink: 0;">' + esc(label) + '</span><span class="bar"><span style="width: ' +
-          Math.round((m.bytesDown / max) * 100) + '%"></span></span><span class="v" style="width: 170px;">' + esc(m.requests) + ' req · ↓ ' + esc(bytes(m.bytesDown)) + ' · ↑ ' + esc(bytes(m.bytesUp)) + '</span></div>';
-      }).join('');
-    }
-
-    function renderTunnel(d) {
-      const t = d.tunnel || {};
-      const probes = (t.probeHistory || []).slice(-30);
-      const maxMs = Math.max(1, ...probes.map((p) => p.ms));
-      const spark = probes.length
-        ? '<div class="spark">' + probes.map((p) => '<div class="' + (!p.tunnelAlive ? 'bad' : (!p.proxyAlive ? 'socks-bad' : '')) + '" style="height: ' +
-            Math.max(4, Math.round((p.ms / maxMs) * 100)) + '%" title="' + esc(clock(p.at) + ' · ' + p.ms + ' ms · tunnel ' + (p.tunnelAlive ? 'up' : 'down') + ' · proxy ' + (p.proxyAlive ? 'up' : 'down')) + '"></div>').join('') + '</div>'
-        : '<div class="empty">No probes yet.</div>';
+      if (!d || !d.traffic) return;
+      const t = d.traffic;
+      const probes = (d.tunnel && d.tunnel.probeHistory) || [];
       const last = probes[probes.length - 1];
-      const routes = '127.0.0.1:' + esc(t.localPort) + ' → phone:' + esc(t.remotePort) + ' (' + esc((t.proxyType || 'http').toUpperCase()) + ')' +
-        (t.socksPort ? '<br>127.0.0.1:' + esc(t.socksLocalPort) + ' → phone:' + esc(t.socksPort) + ' (SOCKS5)' : '');
-      const c = d.clipboard || {};
-      document.getElementById('tunnel').innerHTML =
-        '<div class="row"><span class="k">State</span><span class="v">' + (t.connected ? badge('Online', 'on') : badge('Offline', 'off')) + ' · device ' + esc(t.device || '—') + '</span></div>' +
-        '<div class="row"><span class="k">Routes</span><span class="v">' + routes + '</span></div>' +
-        '<div class="row"><span class="k">Uptime</span><span class="v">' + esc(duration(t.connected ? Date.now() - t.connectedAt : 0)) + ' · ' + esc(t.connectCount || 0) + ' connections since launch</span></div>' +
-        '<div class="row"><span class="k">Probe <span class="hint">(last 30, every 5s)</span></span><span class="v">' + esc(last ? last.ms + ' ms' : '—') + '</span></div>' + spark +
-        '<div class="row"><span class="k">Clipboard sync</span><span class="v">' + (c.enabled ? esc((c.error ? 'error: ' + c.error : 'PC → phone ' + (c.pushes || 0) + ' · phone → PC ' + (c.pulls || 0))) : 'off') + '</span></div>' +
-        '<div class="row"><span class="k">ADB</span><span class="v">' + esc((d.adb && d.adb.devices) || 0) + ' device(s)' + (d.adb && d.adb.error ? ' · ' + esc(d.adb.error.message) : '') + '</span></div>';
-    }
-
-    function renderHosts(t) {
-      const el = document.getElementById('hosts');
+      const items = [
+        ['Traffic', fmtBytes((t.bytesDown || 0) + (t.bytesUp || 0)), '↓ ' + fmtBytes(t.bytesDown) + ' · ↑ ' + fmtBytes(t.bytesUp)],
+        ['Requests', t.requests || 0, (t.cacheHits || 0) + ' cached'],
+        ['Errors', t.errors || 0, t.requests ? ((t.errors / t.requests) * 100).toFixed(1) + '%' : '0%'],
+        ['Latency', last ? last.ms + ' ms' : '—', d.tunnel && d.tunnel.connected ? 'Online' : 'Offline']
+      ];
+      document.getElementById('kpis').innerHTML = items.map(([l, v, s]) =>
+        `<div class="card"><div class="label">${esc(l)}</div><div class="val mono">${esc(v)}</div><div class="sub mono">${esc(s)}</div></div>`
+      ).join('');
       const hosts = t.hosts || [];
-      if (!hosts.length) { el.innerHTML = '<div class="empty">No hosts yet.</div>'; return; }
-      el.innerHTML = '<table><tr><th>Host</th><th class="r">Requests</th><th class="r">Bytes</th><th class="r">Errors</th></tr>' +
-        hosts.map((h) => '<tr><td class="host">' + esc(h.host) + '</td><td class="r">' + esc(h.requests) + '</td><td class="r">' + esc(bytes(h.bytes)) + '</td><td class="r">' + (h.errors ? esc(h.errors) : '—') + '</td></tr>').join('') + '</table>';
+      const el = document.getElementById('hosts');
+      if (!hosts.length) { el.innerHTML = '<div class="empty">No traffic yet</div>'; return; }
+      const max = Math.max(1, ...hosts.map((h) => h.bytes || 0));
+      el.innerHTML = hosts.map((h) =>
+        `<div class="host-row"><span class="mono" style="width:160px;overflow:hidden;text-overflow:ellipsis">${esc(h.host)}</span>` +
+        `<span class="bar"><span style="width:${Math.round(((h.bytes || 0) / max) * 100)}%"></span></span>` +
+        `<span class="mono" style="width:72px;text-align:right;color:var(--text-2)">${esc(fmtBytes(h.bytes))}</span></div>`
+      ).join('');
     }
-
-    function renderSessions(d) {
-      const terminals = d.terminals || [];
-      const dl = d.downloads || {};
-      document.getElementById('sessions').innerHTML =
-        '<div class="row"><span class="k">Terminal sessions</span><span class="v">' + (terminals.length ? terminals.map((s) => esc(s.id) + ' (' + esc(s.mode) + ', ' + bytes(s.bytes) + ' output)').join(' · ') : 'none') + '</span></div>' +
-        '<div class="row"><span class="k">Downloads</span><span class="v">' + esc(dl.total || 0) + ' total · ' + esc(dl.active || 0) + ' active · ' + esc(bytes(dl.bytes)) + ' completed</span></div>';
-    }
-
     document.getElementById('btn-reset').onclick = () => console.log('__STATS_RESET__');
     render();
   </script>

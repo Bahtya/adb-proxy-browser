@@ -1,5 +1,6 @@
 const { getDeviceManager } = require('./device');
 const PortForwarder = require('./forward');
+const { validateAdbArgs } = require('../network-lock');
 // adbkit is NOT required at module load time. It is lazy-loaded inside init()
 // because adbkit transitively pulls in the 'usb' native addon (libusb), which
 // on Windows takes 15-20 seconds to initialize (USB device enumeration + AV scan
@@ -114,7 +115,12 @@ class AdbManager {
     if (!this.initialized || !this.portForwarder) {
       throw new Error('ADB not ready. Please start ADB server first.');
     }
+    validateAdbArgs(args);
     return this.portForwarder._runAdb(args, { allowFailure: true });
+  }
+
+  hasActiveForward(deviceId, localPort) {
+    return Boolean(this.portForwarder && this.portForwarder.hasActiveForward(deviceId, localPort));
   }
 
   /**

@@ -13,10 +13,11 @@ const CMD_TIMEOUT_MS = 5000;
 const UNSUPPORTED = 'the phone does not support "cmd clipboard" (Android 10+; support varies by build)';
 
 class ClipboardManager extends EventEmitter {
-  constructor(adbManager, clipboard) {
+  constructor(adbManager, clipboard, spawnFn = spawn) {
     super();
     this.adbManager = adbManager;
     this.clipboard = clipboard; // electron's clipboard, injected for tests
+    this._spawn = spawnFn;
     this.enabled = false;
     this.pollInterval = null;
     this.lastPcClipboard = '';
@@ -71,7 +72,7 @@ class ClipboardManager extends EventEmitter {
       return Promise.resolve({ code: -1, stdout: '', stderr: 'No device' });
     }
     return new Promise((resolve) => {
-      const proc = spawn(adbPath, ['-s', device.id, 'shell', ...args], {
+      const proc = this._spawn(adbPath, ['-s', device.id, 'shell', ...args], {
         stdio: ['ignore', 'pipe', 'pipe']
       });
       let stdout = '';

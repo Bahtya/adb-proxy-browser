@@ -1,70 +1,85 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="ADB Proxy Browser Icon">
   <defs>
-    <linearGradient id="blueBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#5BB0FF"/>
-      <stop offset="100%" style="stop-color:#1A72E8"/>
+    <linearGradient id="chassisBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0E172A"/>
+      <stop offset="52%" stop-color="#090E1A"/>
+      <stop offset="100%" stop-color="#050811"/>
     </linearGradient>
-    <radialGradient id="globeSheen" cx="36%" cy="30%" r="58%">
-      <stop offset="0%" style="stop-color:#FFFFFF;stop-opacity:0.30"/>
-      <stop offset="100%" style="stop-color:#FFFFFF;stop-opacity:0"/>
+    <radialGradient id="glowCyan" cx="34%" cy="32%" r="55%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="greenDot" cx="38%" cy="34%" r="62%">
-      <stop offset="0%" style="stop-color:#6EFFA8"/>
-      <stop offset="100%" style="stop-color:#1DB954"/>
+    <radialGradient id="glowEmerald" cx="68%" cy="54%" r="56%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
     </radialGradient>
-    <filter id="outerShadow" x="-10%" y="-10%" width="120%" height="120%">
-      <feDropShadow dx="0" dy="8" stdDeviation="16" flood-color="#1055B0" flood-opacity="0.30"/>
+    <linearGradient id="bevelBorder" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#BAE6FD" stop-opacity="0.42"/>
+      <stop offset="38%" stop-color="#38BDF8" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="vaultArcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="tunnelCoreGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="52%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <radialGradient id="androidOrb" cx="38%" cy="34%" r="65%">
+      <stop offset="0%" stop-color="#6EE7B7"/>
+      <stop offset="55%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </radialGradient>
+    <filter id="chassisShadow" x="-12%" y="-10%" width="124%" height="126%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#020617" flood-opacity="0.55"/>
     </filter>
-    <clipPath id="globeClip">
-      <circle cx="256" cy="256" r="216"/>
+    <filter id="tunnelGlow" x="-30%" y="-60%" width="160%" height="220%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <clipPath id="chassisClip">
+      <rect x="28" y="28" width="456" height="456" rx="106"/>
     </clipPath>
   </defs>
 
-  <!-- Card background -->
-  <rect width="512" height="512" rx="108" fill="#EEF4FF" filter="url(#outerShadow)"/>
-
-  <!-- Globe fill -->
-  <circle cx="256" cy="256" r="216" fill="url(#blueBg)"/>
-
-  <!-- Globe grid lines clipped inside sphere -->
-  <g clip-path="url(#globeClip)" fill="none" stroke="#FFFFFF" stroke-opacity="0.25" stroke-width="8">
-    <!-- Equator -->
-    <line x1="40" y1="256" x2="472" y2="256"/>
-    <!-- Horizontal latitude bands -->
-    <ellipse cx="256" cy="256" rx="216" ry="76"/>
-    <ellipse cx="256" cy="256" rx="216" ry="152"/>
-    <!-- Prime meridian -->
-    <line x1="256" y1="40" x2="256" y2="472"/>
-    <!-- One off-center vertical meridian -->
-    <ellipse cx="256" cy="256" rx="108" ry="216"/>
+  <!-- Squircle Chassis -->
+  <g filter="url(#chassisShadow)">
+    <rect x="28" y="28" width="456" height="456" rx="106" fill="url(#chassisBg)"/>
   </g>
 
-  <!-- Sheen overlay -->
-  <circle cx="256" cy="256" r="216" fill="url(#globeSheen)"/>
-
-  <!-- Globe border ring -->
-  <circle cx="256" cy="256" r="216" fill="none" stroke="#FFFFFF" stroke-opacity="0.20" stroke-width="5"/>
-
-  <!-- ADB proxy tunnel arc: a bold curved bridge line clipped to globe -->
-  <g clip-path="url(#globeClip)">
-    <path
-      d="M 108 330 Q 256 420 404 330"
-      fill="none"
-      stroke="#FFFFFF"
-      stroke-opacity="0.60"
-      stroke-width="16"
-      stroke-linecap="round"
-    />
+  <!-- Subsurface Ambient Glows and Chamber Rings -->
+  <g clip-path="url(#chassisClip)">
+    <rect x="28" y="28" width="456" height="456" fill="url(#glowCyan)"/>
+    <rect x="28" y="28" width="456" height="456" fill="url(#glowEmerald)"/>
+    <circle cx="256" cy="256" r="190" fill="none" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1.5"/>
+    <circle cx="256" cy="256" r="110" fill="none" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="3.5" stroke-dasharray="8 10"/>
   </g>
 
-  <!-- Left endpoint node (browser side) -->
-  <circle cx="108" cy="330" r="14" fill="#FFFFFF" opacity="0.80"/>
+  <!-- Specular Glass Bevel -->
+  <rect x="29.25" y="29.25" width="453.5" height="453.5" rx="104.75" fill="none" stroke="url(#bevelBorder)" stroke-width="2.5"/>
 
-  <!-- Right endpoint node (Android/phone side) - green accent -->
-  <!-- Soft glow halo -->
-  <circle cx="404" cy="330" r="34" fill="#22C55E" opacity="0.18"/>
-  <!-- Main green circle -->
-  <circle cx="404" cy="330" r="22" fill="url(#greenDot)"/>
-  <!-- Inner white pip -->
-  <circle cx="404" cy="330" r="8" fill="#FFFFFF" opacity="0.88"/>
+  <!-- Sealed Faraday Vault Arcs (Zero-NIC Perimeter) -->
+  <path d="M 123.56 185.58 A 150 150 0 0 1 388.44 185.58" fill="none" stroke="url(#vaultArcGrad)" stroke-width="28" stroke-linecap="round"/>
+  <path d="M 388.44 326.42 A 150 150 0 0 1 123.56 326.42" fill="none" stroke="url(#vaultArcGrad)" stroke-width="28" stroke-linecap="round"/>
+
+  <!-- Luminous USB-ADB Tunnel Halo and Core Beam -->
+  <line x1="136" y1="256" x2="376" y2="256" stroke="#10B981" stroke-opacity="0.24" stroke-width="46" stroke-linecap="round" filter="url(#tunnelGlow)"/>
+  <line x1="142" y1="256" x2="352" y2="256" stroke="url(#tunnelCoreGrad)" stroke-width="22" stroke-linecap="round"/>
+
+  <!-- Directional Tunnel Chevron -->
+  <path d="M 236 214 L 278 256 L 236 298" fill="none" stroke="#ECFDF5" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Left 127.0.0.1 Loopback Origin Node -->
+  <circle cx="132" cy="256" r="26" fill="#0B1322" stroke="#38BDF8" stroke-width="10"/>
+  <circle cx="132" cy="256" r="8" fill="#BAE6FD"/>
+
+  <!-- Right Android USB Beacon -->
+  <circle cx="376" cy="256" r="48" fill="#10B981" fill-opacity="0.22"/>
+  <circle cx="376" cy="256" r="32" fill="url(#androidOrb)"/>
+  <circle cx="376" cy="256" r="11" fill="#FFFFFF"/>
 </svg>

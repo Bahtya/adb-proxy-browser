@@ -2,10 +2,21 @@
 // measure the true cost of native module loading (adbkit -> usb/libusb).
 const _procStartMs = Date.now();
 
-const { app, BrowserWindow, clipboard, ipcMain, shell, safeStorage, webContents } = require('electron');
+const { app, BrowserWindow, clipboard, ipcMain, session, shell, safeStorage, webContents } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const {
+  BLACKHOLE_PROXY_RULES,
+  STRICT_PROXY_BYPASS_RULES,
+  CHROMIUM_LOCKDOWN_SWITCHES,
+  buildLockedProxyRules,
+  isBlockedBrowserTargetUrl,
+  installProcessNetworkLock
+} = require('./network-lock');
+
+// Lock Node.js sockets/DNS/UDP to 127.0.0.1 immediately before any network-capable modules load.
+installProcessNetworkLock();
 // adbkit (and its usb/libusb native addon, slow to load on Windows) is required
 // lazily inside DeviceManager.init(); ssh2 likewise inside TerminalManager._openSsh(). Requiring
 // either here would put their native deps on the startup path before the window shows.
@@ -28,6 +39,12 @@ const cdp = require('./mcp/cdp');
 // in <userData>/logs/app.log (truncated per launch). Must be set before app ready.
 app.commandLine.appendSwitch('enable-logging', 'file');
 app.commandLine.appendSwitch('log-file', logFile);
+
+// Chromium zero-NIC lockdown: disable OS DNS, QUIC, WebRTC non-proxied UDP, DoH, and background networking.
+for (const [switchName, switchVal] of CHROMIUM_LOCKDOWN_SWITCHES) {
+  if (switchVal) app.commandLine.appendSwitch(switchName, switchVal);
+  else app.commandLine.appendSwitch(switchName);
+}
 
 // Remote debugging (DevTools/MCP) so UI issues can be inspected. Always on for
 // `npm start`; packaged builds opt in with ADB_PROXY_DEBUG_PORT=9222, since any
@@ -262,25 +279,37 @@ class ConnectionManager {
     return port < 65535 ? port + 1 : port - 1;
   }
 
-  /**
-   * Proxy URL of the main channel
-   */
-  getProxyUrl() {
-    if (this.config.proxyType === 'socks5') {
-      return `socks5://127.0.0.1:${this.config.localPort}`;
-    }
-    return `http://127.0.0.1:${this.config.localPort}`;
+  isTunnelActive() {
+    return Boolean(
+      this.connected &&
+      this.currentDevice &&
+      this.activeLocalPort &&
+      this.adbManager.hasActiveForward(this.currentDevice.id, this.activeLocalPort)
+    );
   }
 
   /**
-   * Chromium proxy rules: http/https through the main channel, everything else
-   * (websockets, other schemes) through the SOCKS5 channel when there is one,
-   * else through the main one. "socks=" is Chromium's name for the fallback.
+   * Proxy URL of the main channel (127.0.0.1 only)
+   */
+  getProxyUrl() {
+    const port = this.activeLocalPort || this.config.localPort;
+    if (this.config.proxyType === 'socks5') {
+      return `socks5://127.0.0.1:${port}`;
+    }
+    return `http://127.0.0.1:${port}`;
+  }
+
+  /**
+   * Chromium proxy rules: 127.0.0.1 ADB-forwarded port only; blackhole when tunnel is down.
    */
   getProxyRules() {
-    const main = this.getProxyUrl();
-    const fallback = this.activeSocksLocalPort ? `socks5://127.0.0.1:${this.activeSocksLocalPort}` : main;
-    return `http=${main};https=${main};socks=${fallback}`;
+    return buildLockedProxyRules({
+      connected: this.connected,
+      proxyType: this.config.proxyType,
+      localPort: this.activeLocalPort || this.config.localPort,
+      socksLocalPort: this.activeSocksLocalPort,
+      hasActiveForward: Boolean(this.currentDevice && this.activeLocalPort && this.adbManager.hasActiveForward(this.currentDevice.id, this.activeLocalPort))
+    });
   }
 
   /**
@@ -555,7 +584,11 @@ function isDevToolsShortcut(input) {
 // own accelerators from firing a second time. There is no F12 in that menu, which
 // is why it did nothing before.
 app.on('web-contents-created', (event, contents) => {
+  if (typeof contents.setWebRTCIPHandlingPolicy === 'function') {
+    contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+  }
   if (contents.getType() !== 'webview') return;
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
     if (isDevToolsShortcut(input)) {
@@ -579,10 +612,12 @@ app.on('web-contents-created', (event, contents) => {
 async function createWindow() {
   perf.mark('createWindow() - creating BrowserWindow');
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    minWidth: 800,
-    minHeight: 600,
+    width: 1280,
+    height: 820,
+    minWidth: 900,
+    minHeight: 620,
+    frame: false,
+    backgroundColor: '#0B0D11',
     autoHideMenuBar: true,
     icon: path.join(__dirname, '../../assets/icon.png'),
     webPreferences: {
@@ -594,6 +629,12 @@ async function createWindow() {
     },
     title: 'ADB Proxy Browser',
     show: false
+  });
+  mainWindow.on('maximize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('window:maximizedChanged', true);
+  });
+  mainWindow.on('unmaximize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('window:maximizedChanged', false);
   });
   perf.mark('createWindow() - BrowserWindow created');
 
@@ -635,12 +676,8 @@ async function createWindow() {
     }
   });
 
-  // target="_blank" in the host document (help modal): hand it to the system browser
-  // instead of letting Electron spawn a bare, preload-less window.
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
-    return { action: 'reject' };
-  });
+  // Reject new windows in host document (never hand off unproxied URLs to external OS browser).
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'reject' }));
 }
 
 function setupIpc() {
@@ -702,18 +739,29 @@ function setupIpc() {
     return app.getVersion();
   });
 
-  // ADB: Download platform tools
-  ipcMain.handle('adb:download', async (event) => {
-    try {
-      const { downloadPlatformTools } = require('./adb/download');
-      const adbPath = await downloadPlatformTools((status, progress) => {
-        mainWindow.webContents.send('adb:downloadProgress', { status, progress });
-      });
-      return { success: true, path: adbPath };
-    } catch (err) {
-      console.error('[IPC] ADB download error:', err.message);
-      return { success: false, error: err.message };
-    }
+  // Window controls (frameless shell)
+  ipcMain.handle('window:minimize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
+  });
+  ipcMain.handle('window:toggleMaximize', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+    return mainWindow.isMaximized();
+  });
+  ipcMain.handle('window:close', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+  });
+  ipcMain.handle('window:isMaximized', () => (
+    mainWindow && !mainWindow.isDestroyed() ? mainWindow.isMaximized() : false
+  ));
+
+  // Online platform-tools download disabled under Zero-NIC ADB lockdown
+  ipcMain.handle('adb:download', async () => {
+    return {
+      success: false,
+      error: 'Direct network downloads are disabled (ADB-only network lock active). Place platform-tools locally or in PATH.'
+    };
   });
 
   // ADB: Retry initialization
@@ -805,7 +853,8 @@ function setupIpc() {
     const port = connectionManager.activeLocalPort || status.localPort || 7890;
     const probeStarted = Date.now();
     const probe = await probeTunnel(port, status.proxyType === 'socks5', PROBE_TIMEOUT_MS);
-    probeHistory.push({ at: probeStarted, ms: Date.now() - probeStarted, tunnelAlive: probe.tunnelAlive, proxyAlive: probe.proxyAlive });
+    const latencyMs = Date.now() - probeStarted;
+    probeHistory.push({ at: probeStarted, ms: latencyMs, tunnelAlive: probe.tunnelAlive, proxyAlive: probe.proxyAlive });
     if (probeHistory.length > 60) probeHistory.shift();
     if (connectionManager.activeSocksLocalPort) {
       probe.socksAlive = (await probeTunnel(connectionManager.activeSocksLocalPort, true, PROBE_TIMEOUT_MS)).proxyAlive;
@@ -826,7 +875,7 @@ function setupIpc() {
         console.error('[Connection] Probe-triggered disconnect failed:', err.message);
       }
     }
-    return { connected: connectionManager.connected, ...probe, devices };
+    return { connected: connectionManager.connected, ...probe, latencyMs, devices };
   });
 
   // Terminal sessions (see terminal.js)
@@ -916,21 +965,24 @@ function setupIpc() {
   });
 }
 
-// Set proxy for browser window
+// Enforce 127.0.0.1 ADB proxy when tunnel is active, otherwise lock into blackhole (never 'direct')
 async function setBrowserProxy() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const targetSession = (mainWindow && !mainWindow.isDestroyed())
+    ? mainWindow.webContents.session
+    : session.defaultSession;
+  if (!targetSession) return;
 
-  const status = connectionManager.getStatus();
-  if (status.connected) {
-    const rules = connectionManager.getProxyRules();
-    await mainWindow.webContents.session.setProxy({
-      proxyRules: rules
-    });
-    console.log(`[Browser] Proxy rules: ${rules}`);
-  } else {
-    await mainWindow.webContents.session.setProxy({ mode: 'direct' });
-    console.log('[Browser] Proxy disabled');
+  const active = connectionManager && connectionManager.isTunnelActive();
+  const rules = active ? connectionManager.getProxyRules() : BLACKHOLE_PROXY_RULES;
+  await targetSession.setProxy({
+    mode: 'fixed_servers',
+    proxyRules: rules,
+    proxyBypassRules: STRICT_PROXY_BYPASS_RULES
+  });
+  if (typeof targetSession.closeAllConnections === 'function') {
+    await targetSession.closeAllConnections().catch(() => {});
   }
+  console.log(`[Browser] Proxy locked (${active ? 'ADB tunnel' : 'blackhole'}): ${rules}`);
 }
 
 // Performance timing helper.
@@ -1027,16 +1079,23 @@ app.whenReady().then(async () => {
   downloadManager.on('changed', (list) => sendToRenderer('downloads:changed', list));
   perf.mark('DownloadManager created');
 
+  // Lock browser session proxy before creating window so no startup request can go direct
+  await setBrowserProxy();
+
   // Create window immediately (don't wait for ADB)
   const windowStart = Date.now();
   await createWindow();
+  await setBrowserProxy();
   // Every download in this session (webviews included) goes through the manager
   downloadManager.attach(mainWindow.webContents.session);
-  // ...and every request through the traffic counters (one listener per event:
-  // Electron allows a single webRequest listener each)
+  // ...and every request through the lockdown guard + traffic counters
   const requests = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] };
   const webRequest = mainWindow.webContents.session.webRequest;
   webRequest.onBeforeRequest(requests, (details, callback) => {
+    if (!connectionManager.isTunnelActive() || isBlockedBrowserTargetUrl(details.url)) {
+      callback({ cancel: true });
+      return;
+    }
     stats.onRequest(details);
     callback({});
   });

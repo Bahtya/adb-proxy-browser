@@ -13,7 +13,10 @@ const DEFAULTS = {
   sshRemotePort: 8022,
   socksPort: 0, // phone's SOCKS5 port for the second channel; 0 = off
   mcpEnabled: false, // the MCP server inside the app (on by default for npm start)
-  mcpPort: 8787
+  mcpPort: 8787,
+  theme: 'dark',
+  sidebarCollapsed: false,
+  terminalDockPos: 'right'
 };
 
 const PORT_KEYS = ['localPort', 'remotePort', 'sshPort', 'sshRemotePort', 'mcpPort'];
@@ -30,6 +33,9 @@ function sanitize(config = {}) {
   const socks = Number(config.socksPort);
   out.socksPort = Number.isInteger(socks) && socks >= 0 && socks <= 65535 ? socks : 0;
   out.mcpEnabled = config.mcpEnabled === true;
+  out.theme = config.theme === 'light' ? 'light' : 'dark';
+  out.sidebarCollapsed = config.sidebarCollapsed === true;
+  out.terminalDockPos = config.terminalDockPos === 'bottom' ? 'bottom' : 'right';
   return out;
 }
 

@@ -76,6 +76,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onMcpRequest: (callback) => ipcRenderer.on('mcp:request', (event, request) => callback(request)),
   mcpRespond: (id, result) => ipcRenderer.invoke('mcp:respond', id, result),
 
+  // Window controls (frameless shell)
+  windowMinimize: () => ipcRenderer.invoke('window:minimize'),
+  windowToggleMaximize: () => ipcRenderer.invoke('window:toggleMaximize'),
+  windowClose: () => ipcRenderer.invoke('window:close'),
+  windowIsMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+  onWindowMaximizedChanged: (callback) => ipcRenderer.on('window:maximizedChanged', (event, maximized) => callback(maximized)),
+
   // SSH credentials (encrypted via safeStorage in main process)
   saveCredentials: (data) => ipcRenderer.invoke('credentials:save', data),
   loadCredentials: () => ipcRenderer.invoke('credentials:load'),

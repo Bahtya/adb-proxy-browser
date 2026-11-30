@@ -1,5 +1,6 @@
 // Run: npm test. Terminal sessions (src/main/terminal.js) with a fake adb binary.
 const assert = require('assert');
+const { spawn } = require('child_process');
 const { EventEmitter } = require('events');
 const fs = require('fs');
 const os = require('os');
@@ -26,13 +27,16 @@ async function waitFor(condition, timeout = 8000) {
 
 // AdbManager stand-in: the fixture script plays adb, forwards are recorded.
 function managerWith(adb = {}) {
+  const spawnFn = process.platform === 'win32'
+    ? (cmd, args, opts) => (cmd === fixture ? spawn(process.execPath, [fixture, ...args], opts) : spawn(cmd, args, opts))
+    : spawn;
   return new TerminalManager({
     getDevice: () => ({ id: serial, type: 'device' }),
     getAdbPath: () => fixture,
     forward: async () => true,
     removeForward: async () => true,
     ...adb
-  });
+  }, spawnFn);
 }
 
 function collect(tm) {

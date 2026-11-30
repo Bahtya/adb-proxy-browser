@@ -56,7 +56,7 @@ function sanitizeAndDedupe() {
   assert.strictEqual(sanitizeFilename('   '), 'download');
   assert.strictEqual(sanitizeFilename('my report (2).pdf'), 'my report (2).pdf');
   assert.strictEqual(sanitizeFilename('x'.repeat(200) + '.pdf').length, 120);
-  const existing = new Set(['/d/report.pdf', '/d/report (1).pdf']);
+  const existing = new Set([path.join('/d', 'report.pdf'), path.join('/d', 'report (1).pdf')]);
   assert.strictEqual(uniquePath('/d', 'report.pdf', (p) => existing.has(p)), path.join('/d', 'report (2).pdf'));
   assert.strictEqual(uniquePath('/d', 'new.pdf', (p) => existing.has(p)), path.join('/d', 'new.pdf'));
 }

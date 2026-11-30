@@ -8,6 +8,7 @@ const http = require("http");
 
 const browser = require("./tools");
 const app = require("./app");
+const { isStrictLoopback, createLockError } = require("../network-lock");
 
 const INSTRUCTIONS = `Two tools, one address, for the ADB Proxy Browser app (a browser whose traffic goes through the phone's proxy over adb).
 
@@ -49,7 +50,7 @@ const APP_ACTIONS = {
   config_get: "the persisted settings",
   config_set: "settings to merge and persist, e.g. {localPort: 7891, proxyType: \"socks5\", deviceId: \"\"}",
   connect: "open the tunnel (optionally with new settings)",
-  disconnect: "close the tunnel (browser goes direct)",
+  disconnect: "close the tunnel (browser is network-locked until reconnected)",
   probe: "is the forward alive and the phone's proxy answering",
   adb: "args: raw adb arguments, e.g. [\"forward\", \"--list\"] or [\"shell\", \"dumpsys\", \"battery\"]",
   terminal_list: "live adb shell / SSH sessions",
@@ -171,6 +172,9 @@ function createMcpServer({ version }) {
 
   async function start(port, host = "127.0.0.1") {
     if (server) return origin;
+    if (!isStrictLoopback(host)) {
+      throw createLockError(`MCP server host "${host}" is prohibited; only 127.0.0.1 is allowed`);
+    }
     server = http.createServer((req, res) => {
       const url = req.url.split("?")[0];
       const send = (status, body, type) => {

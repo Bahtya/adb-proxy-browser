@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 390" width="1200" height="390" role="img" aria-label="Zero-NIC Isolation Architecture">
+  <defs>
+    <linearGradient id="archBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#080C12"/>
+      <stop offset="100%" stop-color="#0D131E"/>
+    </linearGradient>
+    <radialGradient id="redZoneGlow" cx="62%" cy="22%" r="35%">
+      <stop offset="0%" stop-color="#EF4444" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#EF4444" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="emeraldZoneGlow" cx="65%" cy="68%" r="42%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="activePipe" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <filter id="glowEmerald" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="3.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <pattern id="archGrid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#FFFFFF" stroke-opacity="0.025" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Outer Card -->
+  <rect x="0" y="0" width="1200" height="390" rx="22" fill="url(#archBg)"/>
+  <rect x="0" y="0" width="1200" height="390" rx="22" fill="url(#archGrid)"/>
+  <rect x="0" y="0" width="1200" height="390" rx="22" fill="url(#redZoneGlow)"/>
+  <rect x="0" y="0" width="1200" height="390" rx="22" fill="url(#emeraldZoneGlow)"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="388.5" rx="21.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1.5"/>
+
+  <!-- Left Zone: PC Isolated Loopback Sandbox -->
+  <rect x="34" y="34" width="318" height="264" rx="16" fill="#0E1522" stroke="#38BDF8" stroke-opacity="0.32" stroke-width="1.2"/>
+  <rect x="52" y="52" width="166" height="22" rx="11" fill="#38BDF8" fill-opacity="0.14"/>
+  <text x="135" y="66.5" text-anchor="middle" fill="#7DD3FC" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">127.0.0.1 LOOPBACK CAGE</text>
+
+  <text x="52" y="102" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="17" font-weight="700">PC · ADB Proxy Browser</text>
+  <text x="52" y="123" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="12">Chromium + Node.js 进程级隔离沙箱</text>
+
+  <!-- Sandbox Pills -->
+  <rect x="52" y="146" width="282" height="34" rx="9" fill="#131D2D" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1"/>
+  <circle cx="68" cy="163" r="4" fill="#38BDF8"/>
+  <text x="80" y="167" fill="#E2E8F0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">net / dgram / dns Socket Hook</text>
+
+  <rect x="52" y="190" width="282" height="34" rx="9" fill="#131D2D" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1"/>
+  <circle cx="68" cy="207" r="4" fill="#38BDF8"/>
+  <text x="80" y="211" fill="#E2E8F0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Host Resolver ~NOTFOUND (0 DNS)</text>
+
+  <rect x="52" y="234" width="282" height="34" rx="9" fill="#131D2D" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1"/>
+  <circle cx="68" cy="251" r="4" fill="#38BDF8"/>
+  <text x="80" y="255" fill="#E2E8F0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">WebRTC UDP · QUIC · DoH = OFF</text>
+
+  <!-- Upper Blocked Branch: Local NIC and External Network -->
+  <path d="M 352 106 L 474 106" fill="none" stroke="#EF4444" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="5 5"/>
+  <path d="M 548 106 L 628 106" fill="none" stroke="#475569" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="5 5"/>
+
+  <!-- Blocked Gate Badge -->
+  <rect x="448" y="84" width="124" height="44" rx="10" fill="#2A1218" stroke="#EF4444" stroke-opacity="0.75" stroke-width="1.3"/>
+  <text x="510" y="103" text-anchor="middle" fill="#FCA5A5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">✕ BLOCKED</text>
+  <text x="510" y="119" text-anchor="middle" fill="#F87171" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">ERR_NETWORK_LOCKED</text>
+
+  <!-- Blocked NIC + LAN Target Box -->
+  <rect x="628" y="34" width="538" height="122" rx="16" fill="#131018" stroke="#EF4444" stroke-opacity="0.28" stroke-width="1.2" stroke-dasharray="6 4"/>
+  <text x="652" y="64" fill="#FCA5A5" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14.5" font-weight="700">本机物理网卡 · 局域网路由器 · 企业防火墙</text>
+  <text x="652" y="87" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="12">Wi-Fi / Ethernet NIC 与外围监控设备完全旁路</text>
+  <rect x="652" y="104" width="320" height="32" rx="8" fill="#EF4444" fill-opacity="0.12" stroke="#EF4444" stroke-opacity="0.35" stroke-width="1"/>
+  <text x="812" y="124" text-anchor="middle" fill="#FECACA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">0 Packets · 0 DNS · 外部完全无感知</text>
+
+  <!-- Lower Active Branch: Only Allowed USB ADB Path -->
+  <path d="M 352 240 L 424 240" fill="none" stroke="url(#activePipe)" stroke-width="3"/>
+  <path d="M 604 240 L 664 240" fill="none" stroke="url(#activePipe)" stroke-width="3"/>
+  <path d="M 856 240 L 916 240" fill="none" stroke="url(#activePipe)" stroke-width="3"/>
+  <path d="M 1054 240 L 1094 240" fill="none" stroke="url(#activePipe)" stroke-width="3"/>
+
+  <!-- Animated Signal Dots along USB Tunnel -->
+  <circle cy="240" r="4" fill="#7DD3FC" filter="url(#glowEmerald)">
+    <animate attributeName="cx" values="356;420" dur="1.0s" repeatCount="indefinite"/>
+  </circle>
+  <circle cy="240" r="4" fill="#34D399" filter="url(#glowEmerald)">
+    <animate attributeName="cx" values="608;660" dur="1.0s" repeatCount="indefinite"/>
+  </circle>
+  <circle cy="240" r="4" fill="#6EE7B7" filter="url(#glowEmerald)">
+    <animate attributeName="cx" values="860;912" dur="1.0s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- Node A: USB Cable (ADB Forward) -->
+  <rect x="424" y="186" width="180" height="112" rx="14" fill="#0F2024" stroke="#10B981" stroke-opacity="0.55" stroke-width="1.3"/>
+  <text x="514" y="213" text-anchor="middle" fill="#6EE7B7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">ONLY ALLOWED PATH</text>
+  <text x="514" y="238" text-anchor="middle" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14.5" font-weight="700">USB 数据线</text>
+  <text x="514" y="259" text-anchor="middle" fill="#A7F3D0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">adb forward :7890</text>
+  <text x="514" y="279" text-anchor="middle" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="10.5">仅 USB 序列号设备</text>
+
+  <!-- Node B: Android Phone Proxy -->
+  <rect x="664" y="186" width="192" height="112" rx="14" fill="#101B29" stroke="#34D399" stroke-opacity="0.45" stroke-width="1.2"/>
+  <text x="760" y="213" text-anchor="middle" fill="#7DD3FC" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">ANDROID DEVICE</text>
+  <text x="760" y="238" text-anchor="middle" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14.5" font-weight="700">手机端代理核心</text>
+  <text x="760" y="259" text-anchor="middle" fill="#CBD5E1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Clash / Sing-box / V2Ray</text>
+  <text x="760" y="279" text-anchor="middle" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="10.5">HTTP + SOCKS5 双通道</text>
+
+  <!-- Node C: Mobile 5G Exit -->
+  <rect x="916" y="186" width="138" height="112" rx="14" fill="#101B29" stroke="#34D399" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="985" y="213" text-anchor="middle" fill="#34D399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">EXIT</text>
+  <text x="985" y="238" text-anchor="middle" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14" font-weight="700">手机蜂窝网络</text>
+  <text x="985" y="260" text-anchor="middle" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11">独立出口 IP</text>
+  <text x="985" y="279" text-anchor="middle" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="10.5">5G / LTE</text>
+
+  <!-- Node D: Internet -->
+  <rect x="1094" y="206" width="72" height="68" rx="14" fill="#102124" stroke="#6EE7B7" stroke-opacity="0.45" stroke-width="1.2"/>
+  <circle cx="1130" cy="231" r="10" fill="none" stroke="#6EE7B7" stroke-width="1.5"/>
+  <ellipse cx="1130" cy="231" rx="4.5" ry="10" fill="none" stroke="#6EE7B7" stroke-width="1.2"/>
+  <line x1="1120" y1="231" x2="1140" y2="231" stroke="#6EE7B7" stroke-width="1.2"/>
+  <text x="1130" y="260" text-anchor="middle" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="10.5" font-weight="600">Internet</text>
+
+  <!-- Bottom 3 Guarantee Pills -->
+  <rect x="34" y="324" width="356" height="38" rx="10" fill="#111824" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1"/>
+  <circle cx="52" cy="343" r="4" fill="#10B981"/>
+  <text x="64" y="347" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11.5">禁止无线 ADB（仅 USB Serial 设备可建链）</text>
+
+  <rect x="412" y="324" width="376" height="38" rx="10" fill="#111824" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1"/>
+  <circle cx="430" cy="343" r="4" fill="#10B981"/>
+  <text x="442" y="347" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11.5">拔线瞬间切入 127.0.0.1:9 黑洞（绝不回退直连）</text>
+
+  <rect x="810" y="324" width="356" height="38" rx="10" fill="#111824" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1"/>
+  <circle cx="828" cy="343" r="4" fill="#10B981"/>
+  <text x="840" y="347" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11.5">阻断网页探测本机端口（:5037 / :8787 / :9222）</text>
+</svg>

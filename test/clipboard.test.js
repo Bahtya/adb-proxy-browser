@@ -1,6 +1,7 @@
 // Run: npm test. Clipboard sync against the fake adb (which plays the phone's
 // `cmd clipboard`), with a stand-in for electron's clipboard.
 const assert = require('assert');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -10,6 +11,9 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clipboard-'));
 const fixture = path.join(dir, 'fake-adb.js');
 fs.writeFileSync(fixture, fs.readFileSync(path.join(__dirname, 'fixtures', 'fake-adb.js'), 'utf8').replace(/^#!.*\n/, `#!${process.execPath}\n`));
 fs.chmodSync(fixture, 0o755);
+const spawnFn = process.platform === 'win32'
+  ? (cmd, args, opts) => (cmd === fixture ? spawn(process.execPath, [fixture, ...args], opts) : spawn(cmd, args, opts))
+  : spawn;
 const phoneFile = path.join(dir, 'phone-clipboard');
 process.env.FAKE_CLIP_FILE = phoneFile;
 delete process.env.FAKE_CLIP_UNSUPPORTED;
@@ -24,7 +28,7 @@ const adb = { getDevice: () => ({ id: 'fake-1', type: 'device' }), getAdbPath: (
 const pc = { text: '', readText() { return this.text; }, writeText(t) { this.text = t; } };
 
 async function bothDirections() {
-  const cm = new ClipboardManager(adb, pc);
+  const cm = new ClipboardManager(adb, pc, spawnFn);
   const statuses = [];
   cm.on('status', (s) => statuses.push(s));
   pc.text = 'already here';
@@ -68,7 +72,7 @@ async function bothDirections() {
 
 async function unsupportedPhoneSaysSo() {
   process.env.FAKE_CLIP_UNSUPPORTED = '1';
-  const cm = new ClipboardManager(adb, pc);
+  const cm = new ClipboardManager(adb, pc, spawnFn);
   cm.setEnabled(true);
   cm._stopPolling();
   await idle(cm);
@@ -83,7 +87,7 @@ async function unsupportedPhoneSaysSo() {
 }
 
 async function noDeviceIsNotAnError() {
-  const cm = new ClipboardManager({ getDevice: () => null, getAdbPath: () => fixture }, pc);
+  const cm = new ClipboardManager({ getDevice: () => null, getAdbPath: () => fixture }, pc, spawnFn);
   cm.setEnabled(true);
   cm._stopPolling();
   pc.text = 'x';

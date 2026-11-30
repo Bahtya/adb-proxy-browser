@@ -9,337 +9,399 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="app-container">
-    <!-- Toolbar (Chrome-style) -->
-    <header class="toolbar">
-      <div class="toolbar-left">
-        <!-- Navigation Buttons -->
-        <button id="btn-back" class="nav-btn" title="Back (Alt+Left)" aria-label="Go back">
-          <svg viewBox="0 0 24 24" width="18" height="18">
-            <path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
-          </svg>
-        </button>
-        <button id="btn-forward" class="nav-btn" title="Forward (Alt+Right)" aria-label="Go forward">
-          <svg viewBox="0 0 24 24" width="18" height="18">
-            <path fill="currentColor" d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/>
-          </svg>
-        </button>
-        <button id="btn-refresh" class="nav-btn" title="Refresh (F5)" aria-label="Refresh page">
-          <svg viewBox="0 0 24 24" width="18" height="18">
-            <path fill="currentColor" d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
-          </svg>
-        </button>
-        <button id="btn-home" class="nav-btn" title="Home" aria-label="Go to home page">
-          <svg viewBox="0 0 24 24" width="18" height="18">
-            <path fill="currentColor" d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/>
-          </svg>
-        </button>
-
-        <!-- URL Bar -->
-        <div class="url-bar">
-          <input type="text" id="url-input" placeholder="Search or enter URL" aria-label="URL input" autocomplete="off">
-          <div id="url-suggestions" class="url-suggestions"></div>
-          <button id="zoom-indicator" class="zoom-indicator hidden" type="button" title="Reset zoom (Ctrl+0)"></button>
+  <div id="app-frame" class="app-frame" data-theme="dark">
+    <!-- Left Collapsible Spatial Workspace Sidebar -->
+    <aside id="workspace-sidebar" class="workspace-sidebar">
+      <div class="sidebar-top">
+        <!-- Brand + Collapse Toggle -->
+        <div class="sidebar-brand-row drag-region">
+          <div class="brand-mark no-drag" title="ADB Proxy Browser">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+              <path d="M5.5 8.5a7.5 7.5 0 0 1 13 0" stroke="var(--zf-accent)" stroke-width="2" stroke-linecap="round"/>
+              <path d="M18.5 15.5a7.5 7.5 0 0 1-13 0" stroke="var(--zf-accent)" stroke-width="2" stroke-linecap="round"/>
+              <path d="M5.5 12h10.5M10.5 9.5L13 12l-2.5 2.5" stroke="var(--zf-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="18" cy="12" r="2.2" fill="var(--zf-emerald)"/>
+            </svg>
+            <span class="sb-label brand-name">ADB Proxy</span>
+          </div>
+          <button id="btn-sidebar-toggle" class="icon-btn no-drag" type="button" title="Toggle Sidebar" aria-label="Toggle Sidebar">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="3"/>
+              <path d="M9 3v18"/>
+            </svg>
+          </button>
         </div>
+
+        <!-- Live Phone Bridge Capsule -->
+        <div id="connection-status" class="connection-status bridge-capsule no-drag" title="Network Cockpit">
+          <div class="bridge-main">
+            <div class="bridge-halo">
+              <span class="status-indicator disconnected"></span>
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="6" y="2" width="12" height="20" rx="2.5"/>
+                <path d="M12 18h.01"/>
+              </svg>
+            </div>
+            <div class="sb-label bridge-meta">
+              <span id="sb-device-name" class="status-text">No Device</span>
+              <span id="sb-device-sub" class="bridge-sub">Offline</span>
+            </div>
+          </div>
+          <button id="btn-bridge-power" class="sb-label bridge-power-btn" type="button" title="Connect / Disconnect" aria-label="Toggle tunnel">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+              <line x1="12" y1="2" x2="12" y2="12"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- 4 Pinned Quick Tiles -->
+        <div id="pinned-tiles" class="pinned-tiles no-drag">
+          <button class="pin-tile" type="button" data-pin-url="https://www.google.com" title="Google">
+            <svg viewBox="0 0 24 24" width="15" height="15"><path fill="#4285F4" d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5c-.2 1.2-.9 2.3-2 3v2.5h3.2c1.9-1.7 3.1-4.3 3.1-7.3z"/><path fill="#34A853" d="M12 22c2.7 0 5-.9 6.7-2.4l-3.2-2.5c-.9.6-2.1 1-3.5 1-2.7 0-5-1.8-5.8-4.3H2.9v2.6C4.6 19.8 8 22 12 22z"/><path fill="#FBBC05" d="M6.2 13.8c-.2-.6-.3-1.2-.3-1.8s.1-1.2.3-1.8V7.6H2.9C2.3 8.9 2 10.4 2 12s.3 3.1.9 4.4l3.3-2.6z"/><path fill="#EA4335" d="M12 5.9c1.5 0 2.8.5 3.8 1.5l2.9-2.9C17 2.9 14.7 2 12 2 8 2 4.6 4.2 2.9 7.6l3.3 2.6c.8-2.5 3.1-4.3 5.8-4.3z"/></svg>
+          </button>
+          <button class="pin-tile" type="button" data-pin-url="https://github.com" title="GitHub">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49v-1.73c-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.9 1.57 2.35 1.12 2.92.85.09-.66.35-1.12.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.73 0 0 .84-.27 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.32 2.75-1.05 2.75-1.05.55 1.42.2 2.47.1 2.73.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9v2.81c0 .27.18.58.69.48A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>
+          </button>
+          <button class="pin-tile" type="button" data-pin-url="https://www.youtube.com" title="YouTube">
+            <svg viewBox="0 0 24 24" width="15" height="15"><rect x="2" y="5" width="20" height="14" rx="4" fill="#EF4444"/><polygon points="10,9 16,12 10,15" fill="#fff"/></svg>
+          </button>
+          <button class="pin-tile" type="button" data-pin-url="https://claude.ai" title="Claude">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#F59E0B" stroke-width="2" stroke-linecap="round"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5 4.2 16.5"/></svg>
+          </button>
+        </div>
+
+        <div class="sidebar-divider"></div>
+
+        <!-- Vertical Tab Bar -->
+        <div id="tab-bar" class="tab-bar no-drag">
+          <div id="tab-list" class="tab-list" role="tablist"></div>
+        </div>
+        <button id="btn-new-tab" class="btn-new-tab no-drag" type="button" title="New Tab (Ctrl+T)" aria-label="New tab">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          <span class="sb-label">New Tab</span>
+        </button>
       </div>
 
-      <div class="toolbar-right">
-        <span id="app-version-chip" class="app-version-chip" title="Running version">v--</span>
-
-        <!-- Connection Status (Compact) -->
-        <div class="connection-status" id="connection-status" title="Click to manage connection">
-          <span class="status-indicator disconnected"></span>
-          <span class="status-text">No device</span>
-        </div>
-
-        <!-- History Button -->
-        <button id="btn-history" class="btn-tool" title="History" aria-label="History">
-          <svg viewBox="0 0 24 24" width="18" height="18">
-            <path fill="currentColor" d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/>
+      <!-- Bottom 4-Icon Utility Dock -->
+      <div class="sidebar-footer no-drag">
+        <button id="btn-terminal" class="dock-icon-btn btn-terminal" type="button" title="Terminal (ADB / SSH)" aria-label="Open terminal">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>
           </svg>
+          <span id="terminal-active-dot" class="dock-dot hidden"></span>
         </button>
-
-        <!-- Statistics Button -->
-        <button id="btn-stats" class="btn-tool" title="Statistics" aria-label="Statistics">
-          <svg viewBox="0 0 24 24" width="18" height="18">
-            <path fill="currentColor" d="M4 9h4v11H4zm12-6h4v17h-4zm-6 8h4v9h-4z"/>
-          </svg>
-        </button>
-
-        <!-- Downloads Button (badge = running downloads) -->
-        <button id="btn-downloads" class="btn-tool btn-downloads" title="Downloads" aria-label="Downloads">
-          <svg viewBox="0 0 24 24" width="18" height="18">
-            <path fill="currentColor" d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>
+        <button id="btn-downloads" class="sb-label dock-icon-btn btn-downloads" type="button" title="Downloads" aria-label="Downloads">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
           </svg>
           <span id="downloads-badge" class="downloads-badge hidden"></span>
         </button>
-
-        <!-- Terminal Button -->
-        <button id="btn-terminal" class="btn-terminal" title="Terminal (ADB / SSH)" aria-label="Open terminal">
-          <svg viewBox="0 0 24 24" width="18" height="18">
-            <path fill="currentColor" d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4-4 4z"/>
+        <button id="btn-history" class="sb-label dock-icon-btn" type="button" title="History" aria-label="History">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>
           </svg>
         </button>
-
-        <!-- Settings Button -->
-        <button id="btn-settings" class="btn-settings" title="Settings" aria-label="Settings">
-          <svg viewBox="0 0 24 24" width="18" height="18">
-            <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.31-.02-.63-.06-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+        <button id="btn-settings" class="sb-label dock-icon-btn btn-settings" type="button" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
         </button>
       </div>
-    </header>
+    </aside>
 
-  <!-- Downloads panel (anchored under the toolbar's right end) -->
-  <div id="downloads-panel" class="downloads-panel hidden">
-    <div class="downloads-header">
-      <span>Downloads</span>
-      <button id="btn-clear-downloads" class="downloads-clear" type="button" title="Remove finished downloads from the list">Clear finished</button>
+    <!-- Right Inset Framed Workspace -->
+    <div class="workspace-outer">
+      <div class="workspace-frame">
+        <!-- Minimal 42px Top Bar -->
+        <header class="toolbar drag-region">
+          <div class="toolbar-nav no-drag">
+            <button id="btn-back" class="nav-btn" type="button" title="Back (Alt+Left)" aria-label="Go back">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+            </button>
+            <button id="btn-forward" class="nav-btn" type="button" title="Forward (Alt+Right)" aria-label="Go forward">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+            </button>
+            <button id="btn-refresh" class="nav-btn" type="button" title="Refresh (F5)" aria-label="Refresh page">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            </button>
+            <button id="btn-home" class="nav-btn" type="button" title="Home" aria-label="Go to home page">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
+            </button>
+          </div>
+
+          <!-- Floating Address Pill -->
+          <div class="url-bar no-drag">
+            <button id="top-route-chip" class="route-chip" type="button" title="Open Network Cockpit">
+              <span id="top-route-dot" class="route-dot"></span>
+              <span id="top-route-label">ADB Lock</span>
+            </button>
+            <span class="url-sep"></span>
+            <input type="text" id="url-input" placeholder="Search or enter URL" aria-label="URL input" autocomplete="off">
+            <button id="zoom-indicator" class="zoom-indicator hidden" type="button" title="Reset zoom (Ctrl+0)"></button>
+            <button id="btn-bookmark-star" class="bookmark-star" type="button" title="Bookmark this page" aria-label="Bookmark page">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+              </svg>
+            </button>
+            <div id="url-suggestions" class="url-suggestions"></div>
+          </div>
+
+          <!-- Window Controls -->
+          <div class="window-controls no-drag">
+            <button id="btn-win-min" class="win-btn" type="button" title="Minimize" aria-label="Minimize">
+              <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8h10"/></svg>
+            </button>
+            <button id="btn-win-max" class="win-btn" type="button" title="Maximize" aria-label="Maximize">
+              <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="3.5" width="9" height="9" rx="1"/></svg>
+            </button>
+            <button id="btn-win-close" class="win-btn win-close" type="button" title="Close" aria-label="Close">
+              <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- Main Content Split Container (Viewport + Optional Docked Terminal) -->
+        <main id="main-content" class="main-content">
+          <div id="content-wrapper" class="content-wrapper">
+            <div id="browser-wrapper" class="browser-wrapper" style="display: none;">
+              <div id="browser-container" class="browser-container">
+                <div id="progress-bar-container" class="progress-bar-container">
+                  <div id="progress-bar" class="progress-bar"></div>
+                </div>
+                <!-- Floating Find Bar -->
+                <div id="find-bar" class="find-bar">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                  <input type="text" id="find-input" placeholder="Find in page" aria-label="Find in page">
+                  <span id="find-count" class="find-count"></span>
+                  <button id="find-prev" class="find-nav-btn" type="button" title="Previous (Shift+Enter)" aria-label="Previous match">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg>
+                  </button>
+                  <button id="find-next" class="find-nav-btn" type="button" title="Next (Enter)" aria-label="Next match">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+                  <button id="find-close" class="find-close" type="button" title="Close (Esc)" aria-label="Close find bar">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="terminal-resize-handle" class="terminal-resize-handle hidden">
+            <div class="resize-handle-bar"></div>
+          </div>
+
+          <!-- Sleek Dockable Terminal Panel -->
+          <div id="terminal-panel" class="terminal-panel hidden">
+            <div class="terminal-header">
+              <div id="terminal-tabs" class="terminal-tabs" role="tablist" aria-label="Terminal sessions"></div>
+              <div class="terminal-actions">
+                <button id="btn-terminal-add-adb" class="terminal-add-btn" type="button" title="New ADB shell session">+ ADB</button>
+                <button id="btn-terminal-add-ssh" class="terminal-add-btn" type="button" title="New SSH session">+ SSH</button>
+                <button id="btn-terminal-dock-flip" class="terminal-icon-btn" type="button" title="Switch Right / Bottom Dock" aria-label="Switch dock orientation">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15h18"/></svg>
+                </button>
+                <button id="btn-close-terminal" class="terminal-icon-btn" type="button" title="Close terminal panel" aria-label="Close terminal">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
+              </div>
+            </div>
+            <div id="terminal-container" class="terminal-container"></div>
+          </div>
+        </main>
+      </div>
     </div>
-    <div id="downloads-list" class="downloads-list"></div>
-  </div>
 
-    <!-- Tab Bar (Chrome-style) -->
-    <div id="tab-bar" class="tab-bar" style="display: none;">
-      <div id="tab-list" class="tab-list"></div>
-      <button id="btn-new-tab" class="btn-new-tab" title="New Tab (Ctrl+T)" aria-label="New tab">
-        <svg viewBox="0 0 24 24" width="14" height="14">
-          <path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
-        </svg>
-      </button>
+    <!-- Bottom-Left Downloads Popover -->
+    <div id="downloads-panel" class="popover-panel downloads-panel hidden">
+      <div class="popover-header">
+        <span>Downloads</span>
+        <button id="btn-clear-downloads" class="popover-action" type="button">Clear</button>
+      </div>
+      <div id="downloads-list" class="downloads-list"></div>
     </div>
 
-    <!-- Find Bar -->
-    <div id="find-bar" class="find-bar">
-      <input type="text" id="find-input" placeholder="Find in page" aria-label="Find in page">
-      <span id="find-count" class="find-count"></span>
-      <button id="find-prev" class="find-nav-btn" title="Previous (Shift+Enter)" aria-label="Previous match">
-        <svg viewBox="0 0 24 24" width="16" height="16">
-          <path fill="currentColor" d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/>
-        </svg>
-      </button>
-      <button id="find-next" class="find-nav-btn" title="Next (Enter)" aria-label="Next match">
-        <svg viewBox="0 0 24 24" width="16" height="16">
-          <path fill="currentColor" d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/>
-        </svg>
-      </button>
-      <button id="find-close" class="find-close" title="Close (Esc)" aria-label="Close find bar">
-        <svg viewBox="0 0 24 24" width="16" height="16">
-          <path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
-        </svg>
-      </button>
+    <!-- Bottom-Left History Slide-Over Popover -->
+    <div id="history-panel" class="popover-panel history-panel hidden">
+      <div class="history-pop-head">
+        <input type="search" id="history-search-input" class="history-search-input" placeholder="Filter history..." aria-label="Filter history">
+        <button id="btn-clear-history-pop" class="popover-danger" type="button">Clear</button>
+      </div>
+      <div id="history-pop-list" class="history-pop-list"></div>
+      <div class="history-pop-foot">
+        <button id="btn-open-history-tab" class="popover-action" type="button">Open full history →</button>
+      </div>
     </div>
 
-    <!-- Main Content Area -->
-    <main class="main-content">
-      <!-- Content Wrapper (for split view with terminal) -->
-      <div id="content-wrapper" class="content-wrapper">
-        <!-- Browser Wrapper for flex layout -->
-        <div id="browser-wrapper" class="browser-wrapper" style="display: none;">
-          <!-- Browser Container (webview tabs) -->
-          <div id="browser-container" class="browser-container">
-            <div id="progress-bar-container" class="progress-bar-container">
-              <div id="progress-bar" class="progress-bar"></div>
+    <!-- Minimal 4-Tab Settings Sheet -->
+    <div id="settings-modal" class="modal">
+      <div class="modal-content settings-sheet">
+        <div class="modal-header">
+          <div class="modal-title-wrap">
+            <h2>Settings</h2>
+            <span id="app-version-chip" class="version-pill">v1.0.0</span>
+          </div>
+          <button id="btn-close-settings" class="close-btn" type="button" aria-label="Close">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+
+        <div class="settings-body">
+          <nav class="settings-nav" aria-label="Settings categories">
+            <button type="button" class="settings-nav-btn active" data-settings-tab="appearance">Appearance</button>
+            <button type="button" class="settings-nav-btn" data-settings-tab="tunnel">Tunnel</button>
+            <button type="button" class="settings-nav-btn" data-settings-tab="integrations">Integrations</button>
+            <button type="button" class="settings-nav-btn" data-settings-tab="about">About</button>
+          </nav>
+
+          <div class="settings-pane-wrap">
+            <!-- Appearance -->
+            <div id="spane-appearance" class="settings-pane">
+              <div class="theme-picker-grid">
+                <button type="button" class="theme-pick-card" data-theme-pick="dark">
+                  <div class="theme-preview theme-preview-dark"><span></span></div>
+                  <span>Obsidian</span>
+                </button>
+                <button type="button" class="theme-pick-card" data-theme-pick="light">
+                  <div class="theme-preview theme-preview-light"><span></span></div>
+                  <span>Porcelain</span>
+                </button>
+              </div>
+              <div class="setting-row">
+                <label for="settings-compact-sidebar">Compact Sidebar</label>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="settings-compact-sidebar">
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+              <div class="setting-row">
+                <label for="settings-terminal-dock">Terminal Dock</label>
+                <select id="settings-terminal-dock">
+                  <option value="right">Right</option>
+                  <option value="bottom">Bottom</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Tunnel -->
+            <div id="spane-tunnel" class="settings-pane hidden">
+              <div class="setting-row">
+                <label for="settings-device">ADB Device</label>
+                <select id="settings-device">
+                  <option value="">Auto</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <label for="settings-proxy-port">Local Port</label>
+                <input type="number" id="settings-proxy-port" value="7890" min="1" max="65535">
+              </div>
+              <div class="setting-row">
+                <label for="settings-remote-port">Phone Port</label>
+                <input type="number" id="settings-remote-port" value="7890" min="1" max="65535">
+              </div>
+              <div class="setting-row">
+                <label for="settings-proxy-type">Protocol</label>
+                <select id="settings-proxy-type">
+                  <option value="http" selected>HTTP</option>
+                  <option value="socks5">SOCKS5</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <label for="settings-socks-port">Dual SOCKS5 Port</label>
+                <input type="number" id="settings-socks-port" value="0" min="0" max="65535" placeholder="0">
+              </div>
+              <div class="setting-row">
+                <label for="settings-ssh-port">SSH Local Port</label>
+                <input type="number" id="settings-ssh-port" value="8022" min="1" max="65535">
+              </div>
+              <div class="setting-row">
+                <label for="settings-ssh-remote-port">SSH Phone Port</label>
+                <input type="number" id="settings-ssh-remote-port" value="8022" min="1" max="65535">
+              </div>
+              <div class="setting-row">
+                <label>SSH Credentials</label>
+                <button type="button" id="btn-clear-ssh-creds" class="btn-soft-danger">Clear Saved</button>
+              </div>
+            </div>
+
+            <!-- Integrations -->
+            <div id="spane-integrations" class="settings-pane hidden">
+              <div class="setting-row">
+                <label for="settings-clipboard-sync">Clipboard Sync</label>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="settings-clipboard-sync">
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+              <div class="setting-row">
+                <label for="settings-mcp-enabled">MCP Server</label>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="settings-mcp-enabled">
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+              <div class="setting-row">
+                <label for="settings-mcp-port">MCP Port</label>
+                <input type="number" id="settings-mcp-port" value="8787" min="1" max="65535">
+              </div>
+              <div class="setting-row">
+                <label for="settings-mcp-url">MCP Endpoint</label>
+                <div class="inline-copy-group">
+                  <input type="text" id="settings-mcp-url" readonly placeholder="off">
+                  <button type="button" id="btn-copy-mcp" class="btn-soft">Copy</button>
+                </div>
+              </div>
+              <div id="settings-mcp-status" class="mcp-status-line"></div>
+
+              <div class="env-section">
+                <div class="env-head">
+                  <span>Proxy Env</span>
+                  <div class="seg-group">
+                    <button type="button" class="seg-btn active" data-env-shell="powershell">PowerShell</button>
+                    <button type="button" class="seg-btn" data-env-shell="bash">Bash</button>
+                  </div>
+                </div>
+                <div class="env-buttons">
+                  <button type="button" class="env-copy-btn" id="copy-env-http"><span class="env-label">HTTP</span></button>
+                  <button type="button" class="env-copy-btn" id="copy-env-https"><span class="env-label">HTTPS</span></button>
+                  <button type="button" class="env-copy-btn" id="copy-env-all"><span class="env-label">ALL</span></button>
+                  <button type="button" class="env-copy-btn env-copy-all" id="copy-env-all-combined"><span class="env-label">Copy All</span></button>
+                </div>
+                <div class="env-preview" id="env-preview"><code id="env-preview-code"></code></div>
+              </div>
+            </div>
+
+            <!-- About & Logs -->
+            <div id="spane-about" class="settings-pane hidden">
+              <div class="about-card">
+                <span class="about-name">ADB Proxy Browser</span>
+                <span id="about-version" class="about-ver">v1.0.0</span>
+              </div>
+              <div class="setting-row log-path-row">
+                <label for="settings-log-path">Log File</label>
+                <div class="log-path-container">
+                  <input type="text" id="settings-log-path" readonly>
+                  <button type="button" class="btn-soft" id="btn-open-log-folder">Open</button>
+                  <button type="button" class="btn-soft-danger" id="btn-clear-logs">Clear</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- Resize Handle -->
-      <div id="terminal-resize-handle" class="terminal-resize-handle hidden">
-        <div class="resize-handle-bar"></div>
-      </div>
-
-      <!-- Terminal Panel (inside main-content for Chrome DevTools-like layout) -->
-      <div id="terminal-panel" class="terminal-panel hidden">
-        <div class="terminal-header">
-          <div class="terminal-header-main">
-            <span class="terminal-title">
-              <svg viewBox="0 0 24 24" width="14" height="14" style="vertical-align: middle; margin-right: 6px;">
-                <path fill="currentColor" d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4-4 4z"/>
-              </svg>
-              <span id="terminal-title-text">Terminal</span>
-            </span>
-            <!-- One tab per session; sessions keep running while their tab is not active -->
-            <div id="terminal-tabs" class="terminal-tabs" role="tablist" aria-label="Terminal sessions"></div>
-            <div class="terminal-add">
-              <button id="btn-terminal-add-adb" class="terminal-add-btn" type="button" title="New ADB shell session">+ ADB</button>
-              <button id="btn-terminal-add-ssh" class="terminal-add-btn" type="button" title="New SSH session">+ SSH</button>
-            </div>
-          </div>
-          <div class="terminal-status" id="terminal-status"></div>
-          <button id="btn-close-terminal" class="btn-close-terminal" title="Close terminal panel (sessions keep running)" aria-label="Close terminal">&times;</button>
+        <div class="modal-footer">
+          <button id="btn-cancel-settings" class="btn-ghost" type="button">Cancel</button>
+          <button id="btn-save-settings" class="btn-primary" type="button">Save</button>
         </div>
-        <div class="terminal-presence is-disconnected" id="terminal-presence">
-          <span class="terminal-presence-dot" aria-hidden="true"></span>
-          <span class="terminal-presence-label" id="terminal-presence-label">Disconnected</span>
-          <span class="terminal-presence-hint" id="terminal-presence-hint">Open the terminal to start a shell session.</span>
-        </div>
-        <div id="terminal-container" class="terminal-container"></div>
-      </div>
-    </main>
-  </div>
-
-  <!-- Settings Modal -->
-  <div id="settings-modal" class="modal">
-    <div class="modal-content settings-modal-wide">
-      <div class="modal-header">
-        <h2>Settings</h2>
-        <button id="btn-close-settings" class="close-btn" aria-label="Close">
-          <svg viewBox="0 0 24 24" width="18" height="18">
-            <path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
-          </svg>
-        </button>
-      </div>
-      <div class="modal-body">
-        <div class="setting-group">
-          <h4>Device</h4>
-          <div class="setting-row">
-            <label for="settings-device">ADB Device</label>
-            <select id="settings-device">
-              <option value="">Auto (first online device)</option>
-            </select>
-          </div>
-          <p class="setting-hint">Auto uses the first device ADB reports as online. Pick a specific device when several are attached (e.g. an emulator); the tunnel then refuses to fall back to another one.</p>
-        </div>
-
-        <div class="setting-group">
-          <h4>Proxy Configuration</h4>
-          <div class="setting-row">
-            <label>Local Port</label>
-            <input type="number" id="settings-proxy-port" value="7890" min="1" max="65535">
-          </div>
-          <div class="setting-row">
-            <label>Phone Port</label>
-            <input type="number" id="settings-remote-port" value="7890" min="1" max="65535">
-          </div>
-          <div class="setting-row">
-            <label>Proxy Type</label>
-            <select id="settings-proxy-type">
-              <option value="http" selected>HTTP</option>
-              <option value="socks5">SOCKS5</option>
-            </select>
-          </div>
-          <div class="setting-row">
-            <label for="settings-socks-port">Phone SOCKS5 Port <span class="setting-hint-inline">(optional)</span></label>
-            <input type="number" id="settings-socks-port" value="0" min="0" max="65535" placeholder="0">
-          </div>
-          <p class="setting-hint">Dual channel: with a SOCKS5 port set, http/https go through the main channel and everything else (websockets) through SOCKS5, forwarded on the next local port. 0 = off.</p>
-        </div>
-
-        <div class="setting-group">
-          <h4>SSH Tunnel (Terminal)</h4>
-          <div class="setting-row">
-            <label>SSH Local Port</label>
-            <input type="number" id="settings-ssh-port" value="8022" min="1" max="65535">
-          </div>
-          <div class="setting-row">
-            <label>SSH Remote Port</label>
-            <input type="number" id="settings-ssh-remote-port" value="8022" min="1" max="65535">
-          </div>
-          <p class="setting-hint">SSH tunnel forwards local port to phone's sshd port (default: 8022 for Termux)</p>
-        </div>
-
-        <div class="setting-group">
-          <h4>Clipboard Sync</h4>
-          <div class="setting-row">
-            <label for="settings-clipboard-sync">Sync PC &amp; Phone Clipboard</label>
-            <label class="toggle-switch">
-              <input type="checkbox" id="settings-clipboard-sync">
-              <span class="toggle-slider"></span>
-            </label>
-          </div>
-          <p class="setting-hint">When enabled, clipboard changes on PC are pushed to phone and vice versa (polls every 1.5s). Requires ADB connection.</p>
-        </div>
-
-        <div class="setting-group">
-          <h4>Environment Variables</h4>
-          <p class="setting-hint">Click to copy PowerShell commands for setting proxy environment variables</p>
-          <div class="env-buttons">
-            <button class="env-copy-btn" id="copy-env-http" title="Copy HTTP_PROXY command">
-              <span class="env-label">HTTP_PROXY</span>
-              <svg viewBox="0 0 24 24" width="14" height="14">
-                <path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
-              </svg>
-            </button>
-            <button class="env-copy-btn" id="copy-env-https" title="Copy HTTPS_PROXY command">
-              <span class="env-label">HTTPS_PROXY</span>
-              <svg viewBox="0 0 24 24" width="14" height="14">
-                <path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
-              </svg>
-            </button>
-            <button class="env-copy-btn" id="copy-env-all" title="Copy ALL_PROXY command">
-              <span class="env-label">ALL_PROXY</span>
-              <svg viewBox="0 0 24 24" width="14" height="14">
-                <path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
-              </svg>
-            </button>
-            <button class="env-copy-btn env-copy-all" id="copy-env-all-combined" title="Copy all proxy commands">
-              <span class="env-label">Copy All</span>
-              <svg viewBox="0 0 24 24" width="14" height="14">
-                <path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
-              </svg>
-            </button>
-          </div>
-          <div class="env-preview" id="env-preview">
-            <code id="env-preview-code"></code>
-          </div>
-        </div>
-
-        <div class="setting-group">
-          <h4>Agent Control (MCP)</h4>
-          <div class="setting-row">
-            <label for="settings-mcp-enabled">Enable MCP server</label>
-            <label class="toggle-switch">
-              <input type="checkbox" id="settings-mcp-enabled">
-              <span class="toggle-slider"></span>
-            </label>
-          </div>
-          <div class="setting-row">
-            <label for="settings-mcp-port">Port</label>
-            <input type="number" id="settings-mcp-port" value="8787" min="1" max="65535">
-          </div>
-          <p class="setting-hint">Lets an AI agent (Claude Code etc.) read and operate the pages in this app and the app itself, from this computer only. Off by default: any local program could drive the browser while it is on. A port change applies after a restart.</p>
-          <div class="setting-row log-path-row">
-            <label>Address</label>
-            <div class="log-path-container">
-              <input type="text" id="settings-mcp-url" readonly placeholder="off">
-              <button class="btn-open-log" id="btn-copy-mcp" title="Copy the MCP address" type="button">
-                <svg viewBox="0 0 24 24" width="16" height="16">
-                  <path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
-                </svg>
-              </button>
-            </div>
-          </div>
-          <p class="setting-hint" id="settings-mcp-status"></p>
-          <p class="setting-hint">In Claude Code: <code>claude mcp add --transport http adb-proxy-browser &lt;address&gt;</code></p>
-        </div>
-
-        <div class="setting-group">
-          <h4>Log File</h4>
-          <div class="setting-row log-path-row">
-            <label>Log Path</label>
-            <div class="log-path-container">
-              <input type="text" id="settings-log-path" readonly>
-              <button class="btn-open-log" id="btn-open-log-folder" title="Open Log Folder">
-                <svg viewBox="0 0 24 24" width="16" height="16">
-                  <path fill="currentColor" d="M20 6h-8l-2-2H4c-1.1 0-1.9.9-1.9 2v14c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 16H4V8h16v14z"/>
-                </svg>
-              </button>
-              <button class="btn-clear-log" id="btn-clear-logs" title="Clear Logs">
-                <svg viewBox="0 0 24 24" width="16" height="16">
-                  <path fill="currentColor" d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12zM9.5 13.5h5v1h-5v-1zm0-3h5v1h-5v-1zm0-3h5v1h-5v-1z"/>
-                </svg>
-              </button>
-            </div>
-          </div>
-          <p class="setting-hint">Application logs are stored here for debugging purposes</p>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button id="btn-save-settings" class="btn-primary">Save</button>
       </div>
     </div>
+
+    <!-- Floating Toast -->
+    <div id="toast" class="toast hidden"></div>
   </div>
 
   <script src="app.js"></script>

@@ -23,9 +23,10 @@ function sshErrorMessage(err) {
 }
 
 class TerminalManager extends EventEmitter {
-  constructor(adbManager) {
+  constructor(adbManager, spawnFn = spawn) {
     super();
     this.adbManager = adbManager;
+    this._spawn = spawnFn;
     this.sessions = new Map();
     this._nextId = 1;
     // Every SSH session shares one adb forward to the phone's sshd; it goes away
@@ -88,7 +89,7 @@ class TerminalManager extends EventEmitter {
   _openAdb(session) {
     const adbPath = this.adbManager.getAdbPath();
     return new Promise((resolve, reject) => {
-      const proc = spawn(adbPath, ['-s', session.device.id, 'shell'], {
+      const proc = this._spawn(adbPath, ['-s', session.device.id, 'shell'], {
         stdio: ['pipe', 'pipe', 'pipe']
       });
       session.adbProcess = proc;

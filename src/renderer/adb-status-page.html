@@ -3,452 +3,720 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ADB Status</title>
+  <title>Network Cockpit</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
+    body[data-theme="dark"] {
+      --bg: #11141B;
+      --surface: #171B24;
+      --elevated: #1E2430;
+      --hover: #252C3B;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #F4F6FA;
+      --text-2: #8B95A7;
+      --text-3: #566073;
+      --accent: #3B82F6;
+      --accent-tint: rgba(59, 130, 246, 0.14);
+      --emerald: #10B981;
+      --emerald-tint: rgba(16, 185, 129, 0.14);
+      --amber: #F59E0B;
+      --amber-tint: rgba(245, 158, 11, 0.15);
+      --rose: #EF4444;
+      --rose-tint: rgba(239, 68, 68, 0.15);
+      --cyan: #06B6D4;
+    }
+    body[data-theme="light"] {
+      --bg: #F7F9FC;
+      --surface: #FFFFFF;
+      --elevated: #EFF3F8;
+      --hover: #E3E9F2;
+      --border: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.14);
+      --text: #0F172A;
+      --text-2: #64748B;
+      --text-3: #94A3B8;
+      --accent: #2563EB;
+      --accent-tint: rgba(37, 99, 235, 0.11);
+      --emerald: #059669;
+      --emerald-tint: rgba(5, 150, 105, 0.12);
+      --amber: #D97706;
+      --amber-tint: rgba(217, 119, 6, 0.12);
+      --rose: #DC2626;
+      --rose-tint: rgba(220, 38, 38, 0.11);
+      --cyan: #0891B2;
+    }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #f8f9fa;
-      color: #202124;
-      height: 100vh;
-      overflow: auto;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-y: auto;
+      transition: background 0.2s, color 0.2s;
     }
-    .page { max-width: 600px; margin: 0 auto; padding: 48px 24px 32px; }
-    h1 { font-size: 22px; font-weight: 500; margin-bottom: 6px; text-align: center; }
-    .subtitle { font-size: 13px; color: #5f6368; text-align: center; margin-bottom: 32px; }
-
-    .device-panel {
-      background: #fff;
-      border: 1px solid #e8eaed;
-      border-radius: 12px;
-      padding: 20px;
-      margin-bottom: 16px;
+    .mono {
+      font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+      font-variant-numeric: tabular-nums;
     }
-    .device-panel h3 {
-      font-size: 13px;
-      font-weight: 500;
-      color: #5f6368;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      margin-bottom: 12px;
-    }
-    .device-info { font-size: 14px; }
-    .device-status { color: #5f6368; }
-    .device-status.connected { color: #1e8e3e; font-weight: 500; }
-    .device-type {
-      display: inline-block;
-      background: #e8f0fe;
-      color: #1a73e8;
-      font-size: 11px;
-      padding: 2px 8px;
-      border-radius: 4px;
-      margin-left: 8px;
-    }
-    .device-type.degraded { background: #fef7e0; color: #b06000; }
-
-    /* ADB itself missing / being downloaded / not starting */
-    .adb-panel { display: none; }
-    .adb-panel.visible { display: block; }
-    .adb-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: #d93025; }
-    .adb-error-buttons { display: flex; gap: 8px; margin-left: auto; }
-    .adb-progress { font-size: 14px; color: #3c4043; }
-    .btn-adb {
-      padding: 6px 12px;
-      font-size: 13px;
-      border: 1px solid #dadce0;
-      border-radius: 6px;
-      background: #fff;
-      color: #1a73e8;
-      cursor: pointer;
-    }
-    .btn-adb:hover { background: #e8f0fe; }
-    .btn-adb + .btn-adb { color: #5f6368; }
-    .setting-hint { font-size: 12px; color: #5f6368; line-height: 1.4; }
-
-    .control-panel {
+    .page {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 28px 24px 36px;
       display: flex;
-      justify-content: center;
-      margin-bottom: 16px;
+      flex-direction: column;
+      gap: 16px;
     }
-    .btn-connect {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 12px 32px;
-      font-size: 15px;
-      font-weight: 500;
-      border: none;
-      border-radius: 24px;
-      cursor: pointer;
-      background: #1a73e8;
-      color: #fff;
-      transition: background 0.15s, box-shadow 0.15s;
-    }
-    .btn-connect:hover { background: #1557b0; box-shadow: 0 2px 8px rgba(26,115,232,0.3); }
-    .btn-connect.connected { background: #ea4335; }
-    .btn-connect.connected:hover { background: #c5221f; box-shadow: 0 2px 8px rgba(234,67,53,0.3); }
-    .btn-connect:disabled { opacity: 0.6; cursor: default; box-shadow: none; }
 
-    .quick-settings {
-      background: #fff;
-      border: 1px solid #e8eaed;
-      border-radius: 12px;
-      padding: 20px;
-      margin-bottom: 16px;
-    }
-    .quick-settings h3 {
-      font-size: 13px;
-      font-weight: 500;
-      color: #5f6368;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      margin-bottom: 12px;
-    }
-    .setting-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 8px 0;
-    }
-    .setting-row + .setting-row { border-top: 1px solid #f1f3f4; }
-    .setting-row label { font-size: 13px; color: #3c4043; }
-    .setting-row input, .setting-row select {
-      width: 120px;
-      padding: 6px 10px;
-      border: 1px solid #dadce0;
-      border-radius: 6px;
-      font-size: 13px;
-      outline: none;
-      background: #fff;
-    }
-    .setting-row input:focus, .setting-row select:focus { border-color: #1a73e8; }
-
-    .tunnel-panel {
-      background: #fff;
-      border: 1px solid #e8eaed;
-      border-radius: 12px;
-      padding: 20px;
-      margin-bottom: 16px;
-    }
-    .tunnel-panel h3 {
-      font-size: 13px;
-      font-weight: 500;
-      color: #5f6368;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      margin-bottom: 12px;
-    }
-    .tunnel-row {
-      display: flex;
+    /* ADB Alert Banner */
+    .adb-banner {
+      display: none;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 8px 0;
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: var(--amber-tint);
+      border: 1px solid var(--amber);
+      font-size: 12px;
     }
-    .tunnel-row + .tunnel-row { border-top: 1px solid #f1f3f4; }
-    .tunnel-row-stack {
+    .adb-banner.visible { display: flex; flex-wrap: wrap; }
+    .adb-banner-actions { display: flex; gap: 8px; }
+    .btn-warn { padding: 6px 12px; border: none; border-radius: 8px; background: var(--amber); color: #fff; font-size: 11px; font-weight: 600; cursor: pointer; }
+    .btn-ghost { padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 11px; cursor: pointer; }
+
+    /* Visual Bridge Topology */
+    .hero-card {
+      padding: 20px;
+      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      position: relative;
+    }
+    .topology {
+      flex: 1;
+      min-width: 280px;
+      display: grid;
+      grid-template-columns: auto 1fr auto 1fr auto;
+      align-items: center;
+      gap: 12px;
+    }
+    .topo-node {
+      display: flex;
       flex-direction: column;
-      align-items: flex-start;
+      align-items: center;
+      gap: 6px;
     }
-    .tunnel-label {
+    .topo-icon {
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s;
+    }
+    .topo-icon.is-on {
+      background: var(--emerald-tint);
+      border-color: var(--emerald);
+      color: var(--emerald);
+    }
+    .topo-icon.is-warn {
+      background: var(--amber-tint);
+      border-color: var(--amber);
+      color: var(--amber);
+    }
+    .topo-label { font-size: 12px; font-weight: 600; }
+    .topo-link { width: 100%; height: 14px; }
+    @keyframes packetFlow { to { stroke-dashoffset: -28; } }
+    .packet-flow { stroke-dasharray: 4 10; animation: packetFlow 1.2s linear infinite; }
+
+    .hero-actions { display: flex; align-items: center; gap: 8px; }
+    .btn-power {
+      height: 38px;
+      padding: 0 20px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: var(--accent);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    .btn-power:disabled { opacity: 0.6; cursor: default; }
+    .btn-power.is-on {
+      background: var(--emerald-tint);
+      border-color: var(--emerald);
+      color: var(--emerald);
+    }
+    .btn-power.is-warn {
+      background: var(--amber-tint);
+      border-color: var(--amber);
+      color: var(--amber);
+    }
+    .btn-help {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: none;
+      background: var(--elevated);
+      color: var(--text-2);
       font-size: 13px;
-      color: #3c4043;
+      font-weight: 600;
+      cursor: pointer;
     }
-    .tunnel-value {
+    .btn-help:hover { background: var(--hover); color: var(--text); }
+
+    .help-popover {
+      display: none;
+      position: absolute;
+      top: 72px;
+      right: 20px;
+      z-index: 20;
+      width: 240px;
+      padding: 14px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.3);
       font-size: 12px;
-      color: #5f6368;
-      word-break: break-word;
-      text-align: right;
     }
-    .tunnel-row-stack .tunnel-value,
-    .tunnel-note {
-      text-align: left;
+    .help-popover.visible { display: block; }
+    .help-popover ol { padding-left: 16px; margin-top: 6px; color: var(--text-2); line-height: 1.7; }
+
+    /* Telemetry Grid */
+    .mid-grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 14px;
     }
-    .tunnel-note {
-      font-size: 12px;
-      color: #5f6368;
-      line-height: 1.5;
+    @media (max-width: 720px) { .mid-grid { grid-template-columns: 1fr; } }
+
+    .card {
+      padding: 16px 18px;
+      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
     }
-    .status-badge {
+    .wave-card { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
+    .wave-head { display: flex; align-items: center; justify-content: space-between; }
+    .wave-title { font-size: 12px; font-weight: 600; }
+    .wave-readout { font-size: 12px; color: var(--accent); margin-left: 10px; }
+    .btn-icon {
+      width: 26px;
+      height: 26px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text-3);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-height: 22px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      white-space: nowrap;
+      cursor: pointer;
     }
-    .status-badge-connected {
-      background: rgba(30, 142, 62, 0.14);
-      color: #1e8e3e;
-    }
-    .status-badge-connecting {
-      background: rgba(251, 188, 5, 0.24);
-      color: #8a5a00;
-    }
-    .status-badge-disconnected {
-      background: rgba(95, 99, 104, 0.14);
-      color: #5f6368;
-    }
-    .status-badge-error {
-      background: rgba(217, 48, 37, 0.14);
-      color: #d93025;
-    }
+    .btn-icon:hover { background: var(--hover); color: var(--text); }
+    .wave-box { height: 132px; width: 100%; }
 
-    .instructions {
-      background: #fff;
-      border: 1px solid #e8eaed;
-      border-radius: 12px;
-      padding: 20px;
+    .kpi-col { display: flex; flex-direction: column; gap: 10px; }
+    .kpi-tile {
+      flex: 1;
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
     }
-    .instructions h4 {
-      font-size: 13px;
-      font-weight: 500;
-      color: #5f6368;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      margin-bottom: 12px;
+    .kpi-label { font-size: 11px; color: var(--text-2); }
+    .kpi-value { font-size: 19px; font-weight: 600; margin-top: 2px; }
+    .kpi-sub { font-size: 11px; color: var(--emerald); }
+
+    /* Bottom Grid: Companions + Top Domains */
+    .bot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 720px) { .bot-grid { grid-template-columns: 1fr; } }
+
+    .comp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .comp-tile {
+      padding: 14px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      text-align: left;
+      color: var(--text);
+      transition: background 0.15s;
     }
-    .instructions ol {
-      padding-left: 20px;
-      font-size: 13px;
-      color: #3c4043;
-      line-height: 1.8;
+    .comp-tile:hover { background: var(--elevated); }
+    .comp-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .comp-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: var(--elevated);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
     }
+    .comp-name { font-size: 12px; font-weight: 600; }
+    .comp-sub { font-size: 11px; color: var(--text-3); }
+    .comp-tile.is-on .comp-sub { color: var(--emerald); }
+    .comp-tile.is-cyan .comp-sub { color: var(--cyan); }
+    .comp-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); flex-shrink: 0; }
+    .comp-tile.is-on .comp-dot { background: var(--emerald); }
+    .comp-tile.is-cyan .comp-dot { background: var(--cyan); }
+
+    .hosts-card { display: flex; flex-direction: column; gap: 10px; }
+    .hosts-title { font-size: 12px; font-weight: 600; }
+    .host-row { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+    .host-name { width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .host-bar { flex: 1; height: 4px; border-radius: 999px; background: var(--elevated); overflow: hidden; }
+    .host-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+    .host-bytes { width: 64px; text-align: right; color: var(--text-2); }
+    .empty-txt { font-size: 12px; color: var(--text-3); padding: 12px 0; }
+
+    /* Compact Inline Port Strip */
+    .port-strip {
+      padding: 10px 16px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+    }
+    .port-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .port-field { display: flex; align-items: center; gap: 6px; color: var(--text-2); }
+    .port-field input {
+      width: 74px;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--elevated);
+      color: var(--text);
+      font-size: 12px;
+      outline: none;
+    }
+    .seg-group { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--elevated); }
+    .seg-btn { border: none; background: transparent; color: var(--text-2); font-size: 11px; padding: 4px 10px; border-radius: 6px; cursor: pointer; }
+    .seg-btn.active { background: var(--accent); color: #fff; font-weight: 600; }
+    .btn-apply { height: 28px; padding: 0 14px; border: none; border-radius: 8px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
   </style>
 </head>
-<body>
+<body data-theme="dark">
   <div class="page">
-    <h1>ADB Proxy Browser</h1>
-    <p class="subtitle">Browse through your phone's proxy connection</p>
-
-    <div class="device-panel">
-      <h3>Device</h3>
-      <div class="device-info" id="device-info">
-        <span class="device-status">No device detected</span>
+    <!-- ADB Missing Banner -->
+    <div class="adb-banner" id="adb-banner">
+      <span id="adb-banner-text">ADB binary required</span>
+      <div class="adb-banner-actions" id="adb-banner-actions">
+        <button class="btn-ghost" id="btn-adb-help" type="button">Manual</button>
       </div>
     </div>
 
-    <!-- Only shown when ADB is missing, downloading, or failed to start -->
-    <div class="device-panel adb-panel" id="adb-panel">
-      <h3>ADB</h3>
-      <div id="adb-state"></div>
-    </div>
+    <!-- Visual Bridge Hero -->
+    <div class="hero-card">
+      <div class="topology">
+        <div class="topo-node">
+          <div class="topo-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>
+          </div>
+          <span class="topo-label mono" id="topo-pc">127.0.0.1:7890</span>
+        </div>
 
-    <div class="tunnel-panel">
-      <h3>Current Tunnel</h3>
-      <div class="tunnel-row">
-        <span class="tunnel-label">Proxy Tunnel</span>
-        <span id="tunnel-proxy-status" class="status-badge status-badge-disconnected">Offline</span>
-      </div>
-      <div class="tunnel-row tunnel-row-stack">
-        <span class="tunnel-label">Proxy Route</span>
-        <code id="tunnel-proxy-route" class="tunnel-value">127.0.0.1:7890 -> phone:7890 (HTTP)</code>
-      </div>
-      <div class="tunnel-row tunnel-row-stack" id="tunnel-socks-row" style="display: none;">
-        <span class="tunnel-label">SOCKS5 Route</span>
-        <code id="tunnel-socks-route" class="tunnel-value"></code>
-      </div>
-      <div class="tunnel-row tunnel-row-stack">
-        <span class="tunnel-label">Clipboard Sync</span>
-        <span id="tunnel-clipboard" class="tunnel-value">Off</span>
-      </div>
-      <div class="tunnel-row">
-        <span class="tunnel-label">Last Probe</span>
-        <span id="tunnel-probe-status" class="tunnel-value">Waiting for first probe</span>
-      </div>
-      <div class="tunnel-row">
-        <span class="tunnel-label">SSH Terminal</span>
-        <span id="tunnel-ssh-status" class="status-badge status-badge-disconnected">Disconnected</span>
-      </div>
-      <div class="tunnel-row tunnel-row-stack">
-        <span class="tunnel-label">SSH Route</span>
-        <code id="tunnel-ssh-route" class="tunnel-value">127.0.0.1:8022 -> phone:8022</code>
-      </div>
-      <div class="tunnel-row tunnel-row-stack">
-        <span class="tunnel-label">Note</span>
-        <span id="tunnel-note" class="tunnel-note">Connect a device to establish the proxy tunnel.</span>
-      </div>
-    </div>
-
-    <div class="control-panel">
-      <button class="btn-connect" id="btn-connect">
-        <svg viewBox="0 0 24 24" width="20" height="20">
-          <path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
+        <svg class="topo-link" preserveAspectRatio="none" viewBox="0 0 120 12">
+          <line x1="0" y1="6" x2="120" y2="6" stroke="var(--border-strong)" stroke-width="2"/>
+          <line id="flow-1" x1="0" y1="6" x2="120" y2="6" stroke="var(--emerald)" stroke-width="2.5" stroke-linecap="round" class="packet-flow" style="opacity:0.15"/>
         </svg>
-        <span>Connect</span>
-      </button>
+
+        <div class="topo-node">
+          <div class="topo-icon" id="topo-phone-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 18h.01"/></svg>
+          </div>
+          <span class="topo-label" id="topo-phone">No Device</span>
+        </div>
+
+        <svg class="topo-link" preserveAspectRatio="none" viewBox="0 0 120 12">
+          <line x1="0" y1="6" x2="120" y2="6" stroke="var(--border-strong)" stroke-width="2"/>
+          <line id="flow-2" x1="0" y1="6" x2="120" y2="6" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" class="packet-flow" style="opacity:0.15"/>
+        </svg>
+
+        <div class="topo-node">
+          <div class="topo-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+          </div>
+          <span class="topo-label mono" id="topo-ping">Offline</span>
+        </div>
+      </div>
+
+      <div class="hero-actions">
+        <button class="btn-power" id="btn-connect" type="button">Connect</button>
+        <button class="btn-help" id="btn-help" type="button" title="Quick Setup">?</button>
+      </div>
+
+      <div class="help-popover" id="help-popover">
+        <strong>Quick Setup</strong>
+        <ol>
+          <li>Enable USB Debugging</li>
+          <li>Enable Allow LAN in Clash</li>
+          <li>Click Connect</li>
+        </ol>
+      </div>
     </div>
 
-    <div class="quick-settings">
-      <h3>Settings</h3>
-      <div class="setting-row">
-        <label>Local Port</label>
-        <input type="number" id="proxy-port" value="7890" min="1" max="65535">
+    <!-- Smooth Wave Chart + 3 KPIs -->
+    <div class="mid-grid">
+      <div class="card wave-card">
+        <div class="wave-head">
+          <div>
+            <span class="wave-title">Throughput</span>
+            <span class="wave-readout mono" id="wave-readout">↓ 0 B · ↑ 0 B</span>
+          </div>
+          <button class="btn-icon" id="btn-reset-stats" type="button" title="Reset counters">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          </button>
+        </div>
+        <svg class="wave-box" id="wave-svg" viewBox="0 0 600 130" preserveAspectRatio="none"></svg>
       </div>
-      <div class="setting-row">
-        <label>Phone Port</label>
-        <input type="number" id="remote-port" value="7890" min="1" max="65535">
-      </div>
-      <div class="setting-row">
-        <label>Proxy Type</label>
-        <select id="proxy-type">
-          <option value="http" selected>HTTP</option>
-          <option value="socks5">SOCKS5</option>
-        </select>
-      </div>
-      <div class="setting-row">
-        <span class="setting-hint">Enter or clicking away applies a field; a connected tunnel reconnects with the new ports.</span>
-        <button class="btn-adb" id="btn-apply-config" type="button">Apply</button>
+
+      <div class="kpi-col">
+        <div class="kpi-tile">
+          <div>
+            <div class="kpi-label">Traffic</div>
+            <div class="kpi-value mono" id="kpi-traffic">0 B</div>
+          </div>
+          <span class="kpi-sub mono" id="kpi-traffic-sub">↓ 0 · ↑ 0</span>
+        </div>
+        <div class="kpi-tile">
+          <div>
+            <div class="kpi-label">Latency</div>
+            <div class="kpi-value mono" id="kpi-latency">—</div>
+          </div>
+          <svg viewBox="0 0 80 28" width="76" height="26" id="latency-spark"></svg>
+        </div>
+        <div class="kpi-tile">
+          <div>
+            <div class="kpi-label">Requests</div>
+            <div class="kpi-value mono" id="kpi-requests">0</div>
+          </div>
+          <span class="kpi-sub mono" id="kpi-ok">100% OK</span>
+        </div>
       </div>
     </div>
 
-    <div class="instructions">
-      <h4>Quick Start</h4>
-      <ol>
-        <li>Connect Android phone via USB</li>
-        <li>Enable USB debugging</li>
-        <li>Run Clash or proxy app on phone</li>
-        <li>Enable "Allow LAN" in proxy app</li>
-        <li>Click Connect button</li>
-      </ol>
+    <!-- Bottom Grid: Companion Toggles + Top Domains -->
+    <div class="bot-grid">
+      <div class="comp-grid">
+        <button class="comp-tile" id="tile-clip" type="button">
+          <div class="comp-left">
+            <div class="comp-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg></div>
+            <div>
+              <div class="comp-name">Clipboard</div>
+              <div class="comp-sub mono" id="tile-clip-sub">Off</div>
+            </div>
+          </div>
+          <span class="comp-dot"></span>
+        </button>
+
+        <button class="comp-tile" id="tile-socks" type="button">
+          <div class="comp-left">
+            <div class="comp-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg></div>
+            <div>
+              <div class="comp-name">SOCKS5</div>
+              <div class="comp-sub mono" id="tile-socks-sub">Off</div>
+            </div>
+          </div>
+          <span class="comp-dot"></span>
+        </button>
+
+        <button class="comp-tile" id="tile-mcp" type="button">
+          <div class="comp-left">
+            <div class="comp-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a4 4 0 0 1 4 4v2h2a4 4 0 0 1 0 8h-2v2a4 4 0 0 1-8 0v-2H6a4 4 0 0 1 0-8h2V6a4 4 0 0 1 4-4z"/></svg></div>
+            <div>
+              <div class="comp-name">AI MCP</div>
+              <div class="comp-sub mono" id="tile-mcp-sub">Off</div>
+            </div>
+          </div>
+          <span class="comp-dot"></span>
+        </button>
+
+        <button class="comp-tile" id="tile-env" type="button">
+          <div class="comp-left">
+            <div class="comp-icon" style="color: var(--accent)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></div>
+            <div>
+              <div class="comp-name">Shell Env</div>
+              <div class="comp-sub mono">Copy Proxy</div>
+            </div>
+          </div>
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="var(--text-3)" stroke-width="2"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+        </button>
+      </div>
+
+      <div class="card hosts-card">
+        <div class="hosts-title">Top Domains</div>
+        <div id="hosts-list"><div class="empty-txt">No traffic yet</div></div>
+      </div>
+    </div>
+
+    <!-- Compact Inline Port Strip -->
+    <div class="port-strip">
+      <div class="port-fields">
+        <label class="port-field">Local <input class="mono" type="number" id="proxy-port" value="7890" min="1" max="65535"></label>
+        <label class="port-field">Phone <input class="mono" type="number" id="remote-port" value="7890" min="1" max="65535"></label>
+        <div class="seg-group" id="proto-seg">
+          <button class="seg-btn active" type="button" data-proto="http">HTTP</button>
+          <button class="seg-btn" type="button" data-proto="socks5">SOCKS5</button>
+        </div>
+      </div>
+      <button class="btn-apply" id="btn-apply-config" type="button">Apply</button>
     </div>
   </div>
 
   <script>
-    const btnConnect = document.getElementById('btn-connect');
-    const deviceInfo = document.getElementById('device-info');
-    const adbPanel = document.getElementById('adb-panel');
-    const adbState = document.getElementById('adb-state');
-    const proxyPort = document.getElementById('proxy-port');
-    const remotePort = document.getElementById('remote-port');
-    const proxyType = document.getElementById('proxy-type');
-    const tunnelProxyStatus = document.getElementById('tunnel-proxy-status');
-    const tunnelProxyRoute = document.getElementById('tunnel-proxy-route');
-    const tunnelSocksRow = document.getElementById('tunnel-socks-row');
-    const tunnelSocksRoute = document.getElementById('tunnel-socks-route');
-    const tunnelClipboard = document.getElementById('tunnel-clipboard');
-    const tunnelProbeStatus = document.getElementById('tunnel-probe-status');
-    const tunnelSshStatus = document.getElementById('tunnel-ssh-status');
-    const tunnelSshRoute = document.getElementById('tunnel-ssh-route');
-    const tunnelNote = document.getElementById('tunnel-note');
+    window.__status = null;
+    window.__stats = null;
+    let currentProto = 'http';
 
-    // Request initial status
-    console.log('__ADB_GET_STATUS__');
+    window.setTheme = function (theme) {
+      document.body.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
+    };
 
-    btnConnect.addEventListener('click', () => {
-      if (btnConnect.classList.contains('connected')) {
-        console.log('__ADB_DISCONNECT__');
-      } else {
-        console.log('__ADB_CONNECT__');
+    function esc(t) {
+      return String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function fmtBytes(n) {
+      if (!n || n < 0) return '0 B';
+      const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+      let v = n, i = 0;
+      while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+      return (i === 0 ? v : v.toFixed(1)) + ' ' + u[i];
+    }
+
+    function smoothPath(pts) {
+      if (pts.length < 2) return '';
+      let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x0, y0] = pts[i];
+        const [x1, y1] = pts[i + 1];
+        const cx = ((x0 + x1) / 2).toFixed(1);
+        d += ` C${cx},${y0.toFixed(1)} ${cx},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
       }
+      return d;
+    }
+
+    function renderWave(minutes) {
+      const svg = document.getElementById('wave-svg');
+      const W = 600, H = 120;
+      const base = '<defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--accent)" stop-opacity="0.34"/><stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>' +
+        '<line x1="0" y1="35" x2="600" y2="35" stroke="var(--border)" stroke-dasharray="3 4"/>' +
+        '<line x1="0" y1="78" x2="600" y2="78" stroke="var(--border)" stroke-dasharray="3 4"/>' +
+        '<line x1="0" y1="120" x2="600" y2="120" stroke="var(--border)"/>';
+
+      const list = (minutes || []).slice(-20);
+      if (list.length < 2) {
+        const y = list.length === 1 && list[0].bytesDown > 0 ? 70 : 118;
+        svg.innerHTML = base +
+          `<path d="M0,118 C200,${y} 400,${y} 600,${y}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-opacity="0.5"/>`;
+        return;
+      }
+
+      const maxDown = Math.max(1024, ...list.map((m) => m.bytesDown || 0));
+      const maxUp = Math.max(1024, ...list.map((m) => m.bytesUp || 0));
+      const downPts = list.map((m, i) => [(i / (list.length - 1)) * W, H - 6 - ((m.bytesDown || 0) / maxDown) * (H - 22)]);
+      const upPts = list.map((m, i) => [(i / (list.length - 1)) * W, H - 4 - ((m.bytesUp || 0) / maxUp) * (H - 36)]);
+      const downD = smoothPath(downPts);
+      const areaD = downD + ` L${W},${H} L0,${H} Z`;
+      const upD = smoothPath(upPts);
+      svg.innerHTML = base +
+        `<path d="${areaD}" fill="url(#wg)"/>` +
+        `<path d="${downD}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"/>` +
+        `<path d="${upD}" fill="none" stroke="var(--cyan)" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+    }
+
+    function renderSpark(probes) {
+      const svg = document.getElementById('latency-spark');
+      const list = (probes || []).slice(-16);
+      if (list.length < 2) {
+        svg.innerHTML = '<line x1="2" y1="18" x2="78" y2="18" stroke="var(--border-strong)" stroke-width="1.5" stroke-dasharray="3 3"/>';
+        return;
+      }
+      const max = Math.max(10, ...list.map((p) => p.ms || 0));
+      const pts = list.map((p, i) => `${(2 + (i / (list.length - 1)) * 76).toFixed(1)},${(24 - ((p.ms || 0) / max) * 18).toFixed(1)}`).join(' ');
+      svg.innerHTML = `<polyline fill="none" stroke="var(--emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>`;
+    }
+
+    window.updateStatus = function (data) {
+      window.__status = data;
+      const devices = data.devices || [];
+      const cfg = data.config || {};
+      const device = devices.find((d) => d.id === cfg.deviceId) || devices[0];
+
+      // ADB missing / downloading banner
+      const banner = document.getElementById('adb-banner');
+      const bText = document.getElementById('adb-banner-text');
+      const bActions = document.getElementById('adb-banner-actions');
+      if (data.adbDownload !== null && data.adbDownload !== undefined) {
+        banner.classList.add('visible');
+        bText.textContent = 'Downloading Platform-Tools... ' + data.adbDownload + '%';
+        bActions.style.display = 'none';
+      } else if (data.adbError && data.adbError.fatal !== false) {
+        banner.classList.add('visible');
+        bText.textContent = data.adbError.message || 'ADB not found';
+        bActions.style.display = 'flex';
+      } else {
+        banner.classList.remove('visible');
+      }
+
+      // Topology
+      document.getElementById('topo-pc').textContent = '127.0.0.1:' + (cfg.localPort || 7890);
+      document.getElementById('topo-phone').textContent = device ? device.id : 'No Device';
+      const phoneIcon = document.getElementById('topo-phone-icon');
+      const f1 = document.getElementById('flow-1');
+      const f2 = document.getElementById('flow-2');
+      const pingEl = document.getElementById('topo-ping');
+      const btn = document.getElementById('btn-connect');
+
+      phoneIcon.className = 'topo-icon';
+      btn.className = 'btn-power';
+      btn.disabled = false;
+
+      if (data.connected) {
+        const proxyDown = data.tunnel && data.tunnel.proxyStatusTone === 'error';
+        phoneIcon.classList.add(proxyDown ? 'is-warn' : 'is-on');
+        f1.style.opacity = '1';
+        f2.style.opacity = proxyDown ? '0.2' : '1';
+        pingEl.textContent = proxyDown ? 'Proxy Down' : (typeof data.latencyMs === 'number' ? data.latencyMs + ' ms' : 'Online');
+        pingEl.style.color = proxyDown ? 'var(--amber)' : 'var(--emerald)';
+        btn.classList.add(proxyDown ? 'is-warn' : 'is-on');
+        btn.textContent = proxyDown ? 'Proxy Down · Disconnect' : 'Connected';
+      } else if (data.autoConnecting) {
+        phoneIcon.classList.add('is-warn');
+        f1.style.opacity = '0.5';
+        f2.style.opacity = '0.2';
+        pingEl.textContent = 'Connecting...';
+        pingEl.style.color = 'var(--amber)';
+        btn.textContent = 'Connecting...';
+        btn.disabled = true;
+      } else {
+        f1.style.opacity = '0.15';
+        f2.style.opacity = '0.15';
+        pingEl.textContent = 'Locked';
+        pingEl.style.color = 'var(--text-3)';
+        btn.textContent = 'Connect';
+      }
+
+      // Port fields
+      const pPort = document.getElementById('proxy-port');
+      const rPort = document.getElementById('remote-port');
+      if (document.activeElement !== pPort) pPort.value = cfg.localPort || 7890;
+      if (document.activeElement !== rPort) rPort.value = cfg.remotePort || 7890;
+      currentProto = cfg.proxyType === 'socks5' ? 'socks5' : 'http';
+      document.querySelectorAll('#proto-seg .seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.proto === currentProto);
+      });
+
+      // Companions
+      const clipTile = document.getElementById('tile-clip');
+      const clipOn = !!cfg.clipboardSync;
+      clipTile.className = 'comp-tile' + (clipOn ? ' is-on' : '');
+      document.getElementById('tile-clip-sub').textContent = clipOn ? 'Synced' : 'Off';
+
+      const socksTile = document.getElementById('tile-socks');
+      const socksOn = !!(cfg.socksPort && cfg.socksPort > 0);
+      socksTile.className = 'comp-tile' + (socksOn ? ' is-cyan' : '');
+      document.getElementById('tile-socks-sub').textContent = socksOn ? ':' + ((cfg.localPort || 7890) + 1) : 'Off';
+
+      const mcpTile = document.getElementById('tile-mcp');
+      const mcp = data.mcp || {};
+      const mcpOn = !!(cfg.mcpEnabled || mcp.listening);
+      mcpTile.className = 'comp-tile' + (mcpOn ? ' is-on' : '');
+      document.getElementById('tile-mcp-sub').textContent = mcpOn ? ':' + (cfg.mcpPort || 8787) : 'Off';
+    };
+
+    window.setStats = function (d) {
+      window.__stats = d;
+      if (!d || !d.traffic) return;
+      const t = d.traffic;
+      const total = (t.bytesDown || 0) + (t.bytesUp || 0);
+      document.getElementById('kpi-traffic').textContent = fmtBytes(total);
+      document.getElementById('kpi-traffic-sub').textContent = '↓ ' + fmtBytes(t.bytesDown) + ' · ↑ ' + fmtBytes(t.bytesUp);
+      document.getElementById('wave-readout').textContent = '↓ ' + fmtBytes(t.bytesDown) + ' · ↑ ' + fmtBytes(t.bytesUp);
+      document.getElementById('kpi-requests').textContent = String(t.requests || 0);
+      const okRate = t.requests ? (((t.requests - (t.errors || 0)) / t.requests) * 100).toFixed(1) : '100';
+      document.getElementById('kpi-ok').textContent = okRate + '% OK';
+
+      const probes = (d.tunnel && d.tunnel.probeHistory) || [];
+      const last = probes[probes.length - 1];
+      document.getElementById('kpi-latency').textContent = last ? last.ms + ' ms' : '—';
+      renderSpark(probes);
+      renderWave(t.minutes || []);
+
+      const hostsEl = document.getElementById('hosts-list');
+      const hosts = (t.hosts || []).slice(0, 4);
+      if (!hosts.length) {
+        hostsEl.innerHTML = '<div class="empty-txt">No traffic yet</div>';
+      } else {
+        const maxB = Math.max(1, ...hosts.map((h) => h.bytes || 0));
+        hostsEl.innerHTML = hosts.map((h) =>
+          `<div class="host-row"><span class="host-name mono">${esc(h.host)}</span>` +
+          `<span class="host-bar"><span style="width:${Math.round(((h.bytes || 0) / maxB) * 100)}%"></span></span>` +
+          `<span class="host-bytes mono">${esc(fmtBytes(h.bytes))}</span></div>`
+        ).join('');
+      }
+    };
+
+    document.getElementById('btn-connect').onclick = () => {
+      console.log(document.getElementById('btn-connect').classList.contains('is-on') || document.getElementById('btn-connect').classList.contains('is-warn')
+        ? '__ADB_DISCONNECT__' : '__ADB_CONNECT__');
+    };
+    document.getElementById('btn-help').onclick = () => document.getElementById('help-popover').classList.toggle('visible');
+    document.getElementById('btn-adb-help').onclick = () => console.log('__ADB_HELP__');
+    document.getElementById('btn-reset-stats').onclick = () => console.log('__STATS_RESET__');
+
+    document.getElementById('tile-clip').onclick = () => console.log('__TOGGLE_CLIPBOARD__');
+    document.getElementById('tile-socks').onclick = () => console.log('__TOGGLE_SOCKS5__');
+    document.getElementById('tile-mcp').onclick = () => console.log('__TOGGLE_MCP__');
+    document.getElementById('tile-env').onclick = () => console.log('__COPY_ENV__');
+
+    document.querySelectorAll('#proto-seg .seg-btn').forEach((b) => {
+      b.onclick = () => {
+        currentProto = b.dataset.proto;
+        document.querySelectorAll('#proto-seg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+        saveConfig();
+      };
     });
 
-    // Config changes
     function saveConfig() {
-      const config = {
-        localPort: parseInt(proxyPort.value) || 7890,
-        remotePort: parseInt(remotePort.value) || 7890,
-        proxyType: proxyType.value
-      };
-      console.log('__ADB_SET_CONFIG__:' + JSON.stringify(config));
+      console.log('__ADB_SET_CONFIG__:' + JSON.stringify({
+        localPort: parseInt(document.getElementById('proxy-port').value, 10) || 7890,
+        remotePort: parseInt(document.getElementById('remote-port').value, 10) || 7890,
+        proxyType: currentProto
+      }));
     }
-    proxyPort.addEventListener('change', saveConfig);
-    remotePort.addEventListener('change', saveConfig);
-    proxyType.addEventListener('change', saveConfig);
-    // Explicit button for discoverability; does exactly what the change events do
+    document.getElementById('proxy-port').addEventListener('change', saveConfig);
+    document.getElementById('remote-port').addEventListener('change', saveConfig);
     document.getElementById('btn-apply-config').onclick = saveConfig;
 
-    // Called by parent to push state updates
-    function esc(text) {
-      return String(text == null ? '' : text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    }
-
-    function renderAdbState(adbError, adbDownload) {
-      if (adbDownload !== null && adbDownload !== undefined) {
-        adbPanel.classList.add('visible');
-        adbState.innerHTML = '<div class="adb-progress">⬇️ Downloading platform tools... ' + esc(adbDownload) + '%</div>';
-        return;
-      }
-      // fatal:false = adbkit is missing but forwarding works; only a hint on the device line
-      if (adbError && adbError.fatal !== false) {
-        adbPanel.classList.add('visible');
-        adbState.innerHTML =
-          '<div class="adb-error"><span>⚠️</span><span>' + esc(adbError.message || 'ADB not found') + '</span>' +
-          '<span class="adb-error-buttons">' +
-          '<button class="btn-adb" id="btn-adb-download">Auto Download</button>' +
-          '<button class="btn-adb" id="btn-adb-help">Manual</button>' +
-          '</span></div>';
-        document.getElementById('btn-adb-download').onclick = () => console.log('__ADB_DOWNLOAD__');
-        document.getElementById('btn-adb-help').onclick = () => console.log('__ADB_HELP__');
-        return;
-      }
-      adbPanel.classList.remove('visible');
-      adbState.innerHTML = '';
-    }
-
-    window.updateStatus = function(data) {
-      const tunnel = data.tunnel || {};
-      const devices = data.devices || [];
-      const config = data.config || {};
-
-      // Device line: the configured device when attached, else the first one
-      const device = devices.find(d => d.id === config.deviceId) || devices[0];
-      if (device) {
-        const degraded = data.adbError && data.adbError.fatal === false
-          ? '<span class="device-type degraded" title="' + esc(data.adbError.message) + '">⚠ clipboard sync unavailable</span>'
-          : '';
-        deviceInfo.innerHTML =
-          '<span class="device-status connected">Device: ' + esc(device.id) + '</span>' +
-          '<span class="device-type">' + esc(device.type || 'USB') + '</span>' + degraded;
-      } else {
-        deviceInfo.innerHTML = '<span class="device-status">No device detected</span>';
-      }
-
-      renderAdbState(data.adbError, data.adbDownload);
-
-      // Update connect button
-      if (data.connected) {
-        btnConnect.innerHTML =
-          '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>' +
-          '<span>Disconnect</span>';
-        btnConnect.classList.add('connected');
-        btnConnect.disabled = false;
-      } else if (data.autoConnecting) {
-        btnConnect.innerHTML = '<span>Connecting...</span>';
-        btnConnect.classList.remove('connected');
-        btnConnect.disabled = true;
-      } else {
-        btnConnect.innerHTML =
-          '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>' +
-          '<span>Connect</span>';
-        btnConnect.classList.remove('connected');
-        btnConnect.disabled = false;
-      }
-
-      // Update config fields, but never the one the user is typing in (pushes arrive
-      // every few seconds and would reset it mid-edit)
-      if (data.config) {
-        if (document.activeElement !== proxyPort) proxyPort.value = data.config.localPort || 7890;
-        if (document.activeElement !== remotePort) remotePort.value = data.config.remotePort || 7890;
-        if (document.activeElement !== proxyType) proxyType.value = data.config.proxyType || 'http';
-      }
-
-      tunnelProxyStatus.textContent = tunnel.proxyStatusLabel || 'Offline';
-      tunnelProxyStatus.className = 'status-badge status-badge-' + (tunnel.proxyStatusTone || 'disconnected');
-      tunnelProxyRoute.textContent = tunnel.proxyRoute || '127.0.0.1:7890 -> phone:7890 (HTTP)';
-      tunnelSocksRow.style.display = tunnel.socksRoute ? '' : 'none';
-      tunnelSocksRoute.textContent = tunnel.socksRoute || '';
-      tunnelClipboard.textContent = tunnel.clipboard || 'Off';
-      tunnelClipboard.title = tunnel.clipboard || '';
-      tunnelProbeStatus.textContent = tunnel.probeLabel || 'Waiting for first probe';
-      tunnelSshStatus.textContent = tunnel.sshStatusLabel || 'Disconnected';
-      tunnelSshStatus.className = 'status-badge status-badge-' + (tunnel.sshStatusTone || 'disconnected');
-      tunnelSshRoute.textContent = tunnel.sshRoute || '127.0.0.1:8022 -> phone:8022';
-      tunnelNote.textContent = tunnel.note || 'Connect a device to establish the proxy tunnel.';
-    };
+    renderWave([]);
+    renderSpark([]);
+    console.log('__ADB_GET_STATUS__');
   </script>
 </body>
 </html>

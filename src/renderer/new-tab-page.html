@@ -6,232 +6,382 @@
   <title>New Tab</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
+    body[data-theme="dark"] {
+      --bg: #11141B;
+      --surface: #171B24;
+      --elevated: #1E2430;
+      --hover: #252C3B;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #F4F6FA;
+      --text-2: #8B95A7;
+      --text-3: #566073;
+      --accent: #3B82F6;
+      --emerald: #10B981;
+      --amber: #F59E0B;
+      --rose: #EF4444;
+    }
+    body[data-theme="light"] {
+      --bg: #F7F9FC;
+      --surface: #FFFFFF;
+      --elevated: #EFF3F8;
+      --hover: #E3E9F2;
+      --border: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.14);
+      --text: #0F172A;
+      --text-2: #64748B;
+      --text-3: #94A3B8;
+      --accent: #2563EB;
+      --emerald: #059669;
+      --amber: #D97706;
+      --rose: #DC2626;
+    }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #f8f9fa;
-      color: #202124;
-      height: 100vh;
-      overflow: auto;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-y: auto;
+      position: relative;
+      transition: background 0.2s, color 0.2s;
     }
-    .page { max-width: 800px; margin: 0 auto; padding: 48px 24px 32px; }
-    h2 {
-      font-size: 13px;
-      font-weight: 500;
-      color: #5f6368;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      margin-bottom: 14px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
+    .ambient-glow {
+      pointer-events: none;
+      position: fixed;
+      inset: 0 0 auto 0;
+      height: 240px;
+      background: radial-gradient(ellipse 60% 100% at 50% 0%, rgba(16, 185, 129, 0.09), transparent 70%);
+      opacity: 0;
+      transition: opacity 0.4s;
     }
-    .btn-edit {
-      font-size: 12px;
-      color: #1a73e8;
-      background: none;
-      border: none;
-      cursor: pointer;
-      padding: 2px 6px;
-      border-radius: 4px;
-      text-transform: none;
-      letter-spacing: 0;
-      font-weight: 400;
-    }
-    .btn-edit:hover { background: #e8f0fe; }
-    .bookmarks {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-      gap: 8px;
-      margin-bottom: 40px;
-    }
-    .bookmark {
+    body.is-online .ambient-glow { opacity: 1; }
+
+    .page {
+      position: relative;
+      max-width: 680px;
+      margin: 0 auto;
+      padding: 64px 24px 40px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 6px;
-      padding: 14px 8px;
-      background: #fff;
-      border-radius: 10px;
-      text-decoration: none;
-      color: #202124;
-      font-size: 12px;
-      text-align: center;
-      cursor: pointer;
-      border: 1px solid #e8eaed;
-      transition: box-shadow 0.15s, background 0.15s;
-      position: relative;
+      gap: 34px;
     }
-    .bookmark:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.12); background: #fff; }
-    .bookmark img { width: 28px; height: 28px; border-radius: 6px; object-fit: contain; }
-    .bookmark .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; }
+
+    .hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .logo-box {
+      width: 48px;
+      height: 48px;
+      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      font-size: 12px;
+      font-family: 'Cascadia Code', Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .status-chip:hover { background: var(--hover); border-color: var(--border-strong); }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+    body.is-online .status-dot { background: var(--emerald); }
+    body.is-online .status-chip { color: var(--text); }
+
+    .spotlight {
+      width: 100%;
+      max-width: 540px;
+      height: 48px;
+      padding: 0 16px;
+      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.08);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .spotlight:focus-within { border-color: var(--accent); }
+    .spotlight input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      outline: none;
+      color: var(--text);
+      font-size: 14px;
+    }
+    .spotlight input::placeholder { color: var(--text-3); }
+    .kbd {
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--elevated);
+      color: var(--text-3);
+      font-size: 11px;
+      font-family: 'Cascadia Code', Consolas, monospace;
+    }
+
+    .dial-wrap { width: 100%; max-width: 540px; display: flex; flex-direction: column; gap: 10px; }
+    .dial-head { display: flex; justify-content: flex-end; }
+    .btn-edit {
+      border: none;
+      background: transparent;
+      color: var(--text-3);
+      font-size: 11px;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    .btn-edit:hover { background: var(--hover); color: var(--text); }
+
+    .bookmarks {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(82px, 1fr));
+      gap: 10px;
+    }
+    .bookmark {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 8px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: transform 0.15s, background 0.15s;
+    }
+    .bookmark:hover { transform: translateY(-2px); background: var(--elevated); }
+    .bookmark-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--elevated);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .bookmark img { width: 20px; height: 20px; object-fit: contain; }
+    .favicon-err { font-size: 13px; font-weight: 700; color: var(--accent); }
+    .bookmark .name { width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .bookmark .del {
       display: none;
       position: absolute;
       top: 4px;
       right: 4px;
-      background: #ea4335;
-      color: #fff;
+      width: 16px;
+      height: 16px;
       border: none;
       border-radius: 50%;
-      width: 18px;
-      height: 18px;
-      font-size: 12px;
-      line-height: 18px;
-      text-align: center;
+      background: var(--rose);
+      color: #fff;
+      font-size: 11px;
+      line-height: 16px;
       cursor: pointer;
     }
     .edit-mode .bookmark .del { display: block; }
-    .edit-mode .bookmark { border-style: dashed; }
+    .edit-mode .bookmark { border-style: dashed; border-color: var(--accent); }
+
     .bookmark-add {
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      padding: 14px 8px;
+      min-height: 78px;
+      border-radius: 14px;
+      border: 1.5px dashed var(--border-strong);
       background: transparent;
-      border-radius: 10px;
-      border: 2px dashed #dadce0;
-      color: #5f6368;
-      font-size: 12px;
+      color: var(--text-3);
+      font-size: 18px;
       cursor: pointer;
-      transition: all 0.15s;
+      transition: border-color 0.15s, color 0.15s;
     }
-    .bookmark-add:hover { border-color: #1a73e8; color: #1a73e8; background: #e8f0fe; }
-    .bookmark-add .plus { font-size: 24px; line-height: 28px; }
-    .history-section h2 { margin-bottom: 12px; }
-    .history-list { display: flex; flex-direction: column; gap: 2px; }
-    .history-item {
+    .bookmark-add:hover { border-color: var(--accent); color: var(--accent); }
+
+    .actions {
       display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 8px 12px;
-      border-radius: 8px;
-      cursor: pointer;
-      text-decoration: none;
-      color: #202124;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
     }
-    .history-item:hover { background: #f1f3f4; }
-    .history-item img { width: 16px; height: 16px; border-radius: 3px; flex-shrink: 0; }
-    .history-item .h-title { font-size: 13px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .history-item .h-url { font-size: 11px; color: #5f6368; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 300px; }
+    .action-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .action-pill:hover { background: var(--hover); color: var(--text); }
+    .action-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--emerald); }
+
     .modal-overlay {
       display: none;
       position: fixed;
       inset: 0;
-      background: rgba(0,0,0,0.4);
+      background: rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(4px);
       align-items: center;
       justify-content: center;
       z-index: 100;
     }
     .modal-overlay.active { display: flex; }
     .modal {
-      background: #fff;
-      border-radius: 12px;
-      padding: 24px;
-      width: 320px;
-      box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+      width: 310px;
+      padding: 20px;
+      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
     }
-    .modal h3 { font-size: 16px; font-weight: 500; margin-bottom: 16px; }
+    .modal h3 { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
     .modal input {
       width: 100%;
-      padding: 8px 12px;
-      border: 1px solid #dadce0;
-      border-radius: 6px;
-      font-size: 14px;
-      margin-bottom: 10px;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--elevated);
+      color: var(--text);
+      font-size: 12px;
       outline: none;
     }
-    .modal input:focus { border-color: #1a73e8; }
-    .modal-btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
-    .btn-cancel {
-      padding: 8px 16px;
-      border: none;
-      background: none;
-      color: #5f6368;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 14px;
-    }
-    .btn-cancel:hover { background: #f1f3f4; }
-    .btn-save {
-      padding: 8px 16px;
-      border: none;
-      background: #1a73e8;
-      color: #fff;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 14px;
-    }
-    .btn-save:hover { background: #1557g0; }
-    .favicon-err {
-      background: #e8eaed;
-      border-radius: 6px;
-      width: 28px;
-      height: 28px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 14px;
-      color: #5f6368;
-    }
+    .modal input:focus { border-color: var(--accent); }
+    .modal-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+    .btn-cancel { height: 30px; padding: 0 12px; border: none; border-radius: 8px; background: transparent; color: var(--text-2); font-size: 12px; cursor: pointer; }
+    .btn-save { height: 30px; padding: 0 14px; border: none; border-radius: 8px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .btn-save:hover { opacity: 0.9; }
   </style>
 </head>
-<body>
+<body data-theme="dark">
+  <div class="ambient-glow"></div>
   <div class="page">
-    <section>
-      <h2>
-        <span>Bookmarks</span>
-        <button class="btn-edit" id="btn-edit-mode">Edit</button>
-      </h2>
+    <div class="hero">
+      <div class="logo-box">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+          <rect x="2.5" y="3.5" width="19" height="17" rx="5" stroke="var(--accent)" stroke-width="1.8"/>
+          <path d="M8 12h8m0 0-2.5-2.5M16 12l-2.5 2.5" stroke="var(--emerald)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <button class="status-chip" id="status-chip" type="button">
+        <span class="status-dot"></span>
+        <span id="status-text">Disconnected</span>
+      </button>
+    </div>
+
+    <form class="spotlight" id="search-form">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--text-3)" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+      <input type="text" id="search-input" placeholder="Search or enter URL..." autocomplete="off">
+      <span class="kbd">Ctrl+L</span>
+    </form>
+
+    <div class="dial-wrap">
+      <div class="dial-head">
+        <button class="btn-edit" id="btn-edit-mode" type="button">Edit</button>
+      </div>
       <div class="bookmarks" id="bookmark-grid"></div>
-    </section>
-    <section class="history-section">
-      <h2><span>Recent</span></h2>
-      <div class="history-list" id="history-list"></div>
-    </section>
+    </div>
+
+    <div class="actions">
+      <button class="action-pill" id="act-network" type="button">
+        <span class="action-dot"></span>
+        <span>Network Cockpit</span>
+      </button>
+      <button class="action-pill" id="act-terminal" type="button">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        <span>Open Shell</span>
+      </button>
+      <button class="action-pill" id="act-env" type="button">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <span>Copy Proxy Env</span>
+      </button>
+    </div>
   </div>
 
-  <!-- Add Bookmark Modal -->
   <div class="modal-overlay" id="add-modal">
     <div class="modal">
       <h3>Add Bookmark</h3>
       <input type="text" id="bm-title" placeholder="Title">
       <input type="url" id="bm-url" placeholder="https://...">
       <div class="modal-btns">
-        <button class="btn-cancel" id="bm-cancel">Cancel</button>
-        <button class="btn-save" id="bm-save">Add</button>
+        <button class="btn-cancel" id="bm-cancel" type="button">Cancel</button>
+        <button class="btn-save" id="bm-save" type="button">Add</button>
       </div>
     </div>
   </div>
 
   <script>
-    // Data will be injected by parent window
     window.bookmarks = [];
     window.__history = [];
     let editMode = false;
 
-    // Persist bookmarks: send to host app via console.log protocol
+    window.setTheme = function (theme) {
+      document.body.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
+    };
+
+    window.updateBridgeStatus = function (info) {
+      const online = !!(info && info.connected);
+      document.body.classList.toggle('is-online', online);
+      const parts = [];
+      if (online) {
+        parts.push(info.device || 'Device');
+        if (typeof info.latencyMs === 'number') parts.push(info.latencyMs + ' ms');
+        parts.push(':' + (info.localPort || 7890));
+      } else {
+        parts.push(info && info.device ? info.device + ' · Offline' : 'Disconnected');
+      }
+      document.getElementById('status-text').textContent = parts.join(' · ');
+    };
+
     function persistBookmarks() {
       console.log('__SAVE_BOOKMARKS__:' + JSON.stringify(window.bookmarks));
     }
 
-    // Navigate: send URL to host app via console.log protocol
     function navigate(url) {
       console.log('__NAVIGATE__:' + url);
     }
 
     function iconEl(url) {
+      const wrap = document.createElement('div');
+      wrap.className = 'bookmark-icon';
       const domain = (() => { try { return new URL(url).origin; } catch { return ''; } })();
       const img = document.createElement('img');
       img.src = domain + '/favicon.ico';
       img.onerror = () => {
-        const d = document.createElement('div');
+        const d = document.createElement('span');
         d.className = 'favicon-err';
-        try { d.textContent = (new URL(url).hostname[0] || '?').toUpperCase(); } catch { d.textContent = '?'; }
+        try { d.textContent = (new URL(url).hostname.replace(/^www\./, '')[0] || '?').toUpperCase(); } catch { d.textContent = '?'; }
         img.replaceWith(d);
       };
-      return img;
+      wrap.appendChild(img);
+      return wrap;
     }
 
     function renderBookmarks() {
@@ -249,6 +399,7 @@
         a.appendChild(name);
         const del = document.createElement('button');
         del.className = 'del';
+        del.type = 'button';
         del.textContent = '×';
         del.onclick = (e) => {
           e.stopPropagation();
@@ -257,25 +408,35 @@
           renderBookmarks();
         };
         a.appendChild(del);
-        if (!editMode) {
-          a.onclick = () => navigate(bm.url);
-        }
+        if (!editMode) a.onclick = () => navigate(bm.url);
         grid.appendChild(a);
       });
-      // Add button
-      const add = document.createElement('div');
+
+      const add = document.createElement('button');
       add.className = 'bookmark-add';
-      add.innerHTML = '<span class="plus">+</span><span>Add</span>';
-      add.onclick = () => openAddModal();
+      add.type = 'button';
+      add.textContent = '+';
+      add.onclick = () => {
+        document.getElementById('bm-title').value = '';
+        document.getElementById('bm-url').value = '';
+        document.getElementById('add-modal').classList.add('active');
+        document.getElementById('bm-title').focus();
+      };
       grid.appendChild(add);
     }
 
-    function openAddModal(prefillUrl) {
-      document.getElementById('bm-title').value = '';
-      document.getElementById('bm-url').value = prefillUrl || '';
-      document.getElementById('add-modal').classList.add('active');
-      document.getElementById('bm-title').focus();
-    }
+    window.renderBookmarks = renderBookmarks;
+    window.renderHistory = function () {};
+
+    document.getElementById('search-form').onsubmit = (e) => {
+      e.preventDefault();
+      const q = document.getElementById('search-input').value.trim();
+      if (q) navigate(q);
+    };
+    document.getElementById('status-chip').onclick = () => console.log('__OPEN_NETWORK__');
+    document.getElementById('act-network').onclick = () => console.log('__OPEN_NETWORK__');
+    document.getElementById('act-terminal').onclick = () => console.log('__OPEN_TERMINAL__');
+    document.getElementById('act-env').onclick = () => console.log('__COPY_ENV__');
 
     document.getElementById('bm-cancel').onclick = () => document.getElementById('add-modal').classList.remove('active');
     document.getElementById('bm-save').onclick = () => {
@@ -288,46 +449,13 @@
       renderBookmarks();
     };
     document.getElementById('add-modal').onclick = (e) => { if (e.target === e.currentTarget) e.currentTarget.classList.remove('active'); };
-
     document.getElementById('btn-edit-mode').onclick = () => {
       editMode = !editMode;
       document.getElementById('btn-edit-mode').textContent = editMode ? 'Done' : 'Edit';
       renderBookmarks();
     };
 
-    function renderHistory() {
-      const list = document.getElementById('history-list');
-      list.innerHTML = '';
-      const items = window.__history || [];
-      if (!items.length) return;
-      items.forEach(item => {
-        const a = document.createElement('div');
-        a.className = 'history-item';
-        const domain = (() => { try { return new URL(item.url).origin; } catch { return ''; } })();
-        const img = document.createElement('img');
-        img.src = domain + '/favicon.ico';
-        img.onerror = () => img.remove();
-        a.appendChild(img);
-        const info = document.createElement('div');
-        info.style.flex = '1';
-        info.style.overflow = 'hidden';
-        const t = document.createElement('div');
-        t.className = 'h-title';
-        t.textContent = item.title || item.url;
-        const u = document.createElement('div');
-        u.className = 'h-url';
-        u.textContent = item.url;
-        info.appendChild(t);
-        info.appendChild(u);
-        a.appendChild(info);
-        a.onclick = () => navigate(item.url);
-        list.appendChild(a);
-      });
-    }
-
-    // Initial render (data may be empty until injected)
     renderBookmarks();
-    renderHistory();
   </script>
 </body>
 </html>
