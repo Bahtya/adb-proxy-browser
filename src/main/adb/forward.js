@@ -1,5 +1,5 @@
 const { spawn } = require('child_process');
-const { isNetworkAdbSerial, createLockError } = require('../network-lock');
+const { isNetworkAdbSerial, createLockError, getLockedAdbEnv } = require('../network-lock');
 
 class PortForwarder {
   constructor(adbPath) {
@@ -49,7 +49,8 @@ class PortForwarder {
 
     return new Promise((resolve, reject) => {
       const proc = spawn(this.adbPath, args, {
-        stdio: ['ignore', 'pipe', 'pipe']
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: getLockedAdbEnv()
       });
 
       let stdout = '';

@@ -5,7 +5,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const { getBundledAdbPath } = require('./download');
-const { isNetworkAdbSerial } = require('../network-lock');
+const { isNetworkAdbSerial, getLockedAdbEnv } = require('../network-lock');
 
 const ADB_SERVER_PORT = 5037;
 const HEALTH_CHECK_INTERVAL = 5000;
@@ -202,7 +202,8 @@ class DeviceManager extends EventEmitter {
       console.log(`[ADB] Starting server with: ${this._adbPath} start-server`);
 
       const proc = spawn(this._adbPath, ['start-server'], {
-        stdio: ['ignore', 'pipe', 'pipe']
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: getLockedAdbEnv()
       });
 
       let stdout = '';
@@ -495,7 +496,8 @@ class DeviceManager extends EventEmitter {
 
     return new Promise((resolve) => {
       const proc = spawn(this._adbPath, ['devices'], {
-        stdio: ['ignore', 'pipe', 'pipe']
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: getLockedAdbEnv()
       });
 
       let stdout = '';

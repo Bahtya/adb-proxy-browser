@@ -18,9 +18,22 @@ const CHROMIUM_LOCKDOWN_SWITCHES = [
   ['enforce-webrtc-ip-permission-check', ''],
   ['disable-quic', ''],
   ['disable-background-networking', ''],
+  ['disable-component-update', ''],
+  ['disable-domain-reliability', ''],
+  ['no-pings', ''],
   ['dns-over-https-mode', 'off'],
   ['disable-features', 'DnsOverHttps,NetworkTimeServiceQuerying,OptimizationHints,MediaRouter,DialMediaRouteProvider,WebRtcHideLocalIpsWithMdns']
 ];
+
+const ADB_MDNS_LOCKDOWN_ENV = Object.freeze({
+  ADB_MDNS: '0',
+  ADB_MDNS_OPENSCREEN: '0',
+  ADB_MDNS_AUTO_CONNECT: ''
+});
+
+function getLockedAdbEnv(baseEnv = process.env) {
+  return { ...baseEnv, ...ADB_MDNS_LOCKDOWN_ENV };
+}
 
 let processLockInstalled = false;
 
@@ -130,6 +143,7 @@ function isIpcPathTarget(first) {
 }
 
 function installProcessNetworkLock({ netModule = net, dgramModule = dgram, dnsModule = dns } = {}) {
+  Object.assign(process.env, ADB_MDNS_LOCKDOWN_ENV);
   if (processLockInstalled && netModule === net && dgramModule === dgram && dnsModule === dns) {
     return;
   }
@@ -273,6 +287,8 @@ module.exports = {
   BLACKHOLE_PROXY_RULES,
   STRICT_PROXY_BYPASS_RULES,
   CHROMIUM_LOCKDOWN_SWITCHES,
+  ADB_MDNS_LOCKDOWN_ENV,
+  getLockedAdbEnv,
   createLockError,
   isStrictLoopback,
   isNetworkAdbSerial,

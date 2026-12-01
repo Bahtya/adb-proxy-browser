@@ -4,6 +4,7 @@
 const { EventEmitter } = require('events');
 const { spawn } = require('child_process');
 const { StringDecoder } = require('string_decoder');
+const { getLockedAdbEnv } = require('./network-lock');
 
 // Stream chunks are batched into one IPC message per tick of this length.
 const FLUSH_MS = 16;
@@ -90,7 +91,8 @@ class TerminalManager extends EventEmitter {
     const adbPath = this.adbManager.getAdbPath();
     return new Promise((resolve, reject) => {
       const proc = this._spawn(adbPath, ['-s', session.device.id, 'shell'], {
-        stdio: ['pipe', 'pipe', 'pipe']
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: getLockedAdbEnv()
       });
       session.adbProcess = proc;
       let settled = false;

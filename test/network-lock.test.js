@@ -5,6 +5,9 @@ const dns = require('dns');
 const net = require('net');
 const {
   BLACKHOLE_PROXY_RULES,
+  CHROMIUM_LOCKDOWN_SWITCHES,
+  ADB_MDNS_LOCKDOWN_ENV,
+  getLockedAdbEnv,
   isStrictLoopback,
   isNetworkAdbSerial,
   validateAdbArgs,
@@ -13,6 +16,9 @@ const {
   installProcessNetworkLock
 } = require('../src/main/network-lock');
 const { downloadPlatformTools } = require('../src/main/adb/download');
+const TerminalManager = require('../src/main/terminal');
+const ClipboardManager = require('../src/main/clipboard');
+const { EventEmitter } = require('events');
 
 installProcessNetworkLock();
 
@@ -115,10 +121,74 @@ async function testUdpDnsAndDownloadLock() {
   await assert.rejects(() => downloadPlatformTools(), (err) => err.code === 'ERR_NETWORK_LOCKED');
 }
 
+async function testAdbMdnsEnv() {
+  const switchNames = new Set(CHROMIUM_LOCKDOWN_SWITCHES.map(([name]) => name));
+  for (const requiredSwitch of ['host-resolver-rules', 'disable-quic', 'disable-background-networking', 'disable-component-update', 'disable-domain-reliability', 'no-pings']) {
+    assert.ok(switchNames.has(requiredSwitch), `Missing Chromium lockdown switch: ${requiredSwitch}`);
+  }
+
+  assert.deepStrictEqual(ADB_MDNS_LOCKDOWN_ENV, {
+    ADB_MDNS: '0',
+    ADB_MDNS_OPENSCREEN: '0',
+    ADB_MDNS_AUTO_CONNECT: ''
+  });
+
+  const merged = getLockedAdbEnv({
+    ADB_MDNS: '1',
+    ADB_MDNS_OPENSCREEN: '1',
+    ADB_MDNS_AUTO_CONNECT: 'foo',
+    KEEP: '1'
+  });
+  assert.strictEqual(merged.ADB_MDNS, '0');
+  assert.strictEqual(merged.ADB_MDNS_OPENSCREEN, '0');
+  assert.strictEqual(merged.ADB_MDNS_AUTO_CONNECT, '');
+  assert.strictEqual(merged.KEEP, '1');
+
+  assert.strictEqual(process.env.ADB_MDNS, '0');
+  assert.strictEqual(process.env.ADB_MDNS_OPENSCREEN, '0');
+  assert.strictEqual(process.env.ADB_MDNS_AUTO_CONNECT, '');
+
+  const seenEnvs = [];
+  const fakeSpawn = (cmd, args, opts) => {
+    seenEnvs.push({ cmd, env: opts && opts.env });
+    const proc = new EventEmitter();
+    proc.stdout = new EventEmitter();
+    proc.stderr = new EventEmitter();
+    proc.stdin = { writable: true, write() {}, end() {} };
+    proc.kill = () => {};
+    process.nextTick(() => {
+      proc.emit('spawn');
+      proc.emit('close', 0);
+    });
+    return proc;
+  };
+
+  const fakeAdb = {
+    getDevice: () => ({ id: 'usb-1', type: 'device' }),
+    getAdbPath: () => 'adb.exe'
+  };
+
+  const tm = new TerminalManager(fakeAdb, fakeSpawn);
+  const tid = await tm.create({ mode: 'adb' });
+  await tm.close(tid);
+
+  const cm = new ClipboardManager(fakeAdb, { readText: () => '', writeText() {} }, fakeSpawn);
+  await cm._shell(['cmd', 'clipboard', 'get']);
+
+  assert.strictEqual(seenEnvs.length, 2);
+  for (const call of seenEnvs) {
+    assert.ok(call.env, 'spawn must receive env');
+    assert.strictEqual(call.env.ADB_MDNS, '0');
+    assert.strictEqual(call.env.ADB_MDNS_OPENSCREEN, '0');
+    assert.strictEqual(call.env.ADB_MDNS_AUTO_CONNECT, '');
+  }
+}
+
 (async () => {
   await testValidationHelpers();
   await testTcpAndServerLock();
   await testUdpDnsAndDownloadLock();
+  await testAdbMdnsEnv();
   console.log('ok - network-lock');
 })().catch((err) => {
   console.error(err);

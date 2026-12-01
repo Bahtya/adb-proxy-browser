@@ -7,6 +7,7 @@
 // nothing (some Android 10 builds) cannot be told from an empty clipboard.
 const { EventEmitter } = require('events');
 const { spawn } = require('child_process');
+const { getLockedAdbEnv } = require('./network-lock');
 
 const POLL_MS = 2000;
 const CMD_TIMEOUT_MS = 5000;
@@ -73,7 +74,8 @@ class ClipboardManager extends EventEmitter {
     }
     return new Promise((resolve) => {
       const proc = this._spawn(adbPath, ['-s', device.id, 'shell', ...args], {
-        stdio: ['ignore', 'pipe', 'pipe']
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: getLockedAdbEnv()
       });
       let stdout = '';
       let stderr = '';
