@@ -2,7 +2,7 @@
 // measure the true cost of native module loading (adbkit -> usb/libusb).
 const _procStartMs = Date.now();
 
-const { app, BrowserWindow, clipboard, ipcMain, session, shell, safeStorage, webContents } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, session, shell, safeStorage, webContents } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -1092,82 +1092,98 @@ app.whenReady().then(async () => {
   // Create window immediately (don't wait for ADB)
   const windowStart = Date.now();
   await createWindow();
-  await setBrowserProxy();
-  // Every download in this session (webviews included) goes through the manager
-  downloadManager.attach(mainWindow.webContents.session);
-  // ...and every request through the lockdown guard + traffic counters
-  const requests = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] };
-  const webRequest = mainWindow.webContents.session.webRequest;
-  webRequest.onBeforeRequest(requests, (details, callback) => {
-    if (!connectionManager.isTunnelActive() || isBlockedBrowserTargetUrl(details.url)) {
-      callback({ cancel: true });
-      return;
+  // Initialize ADB on the next event-loop turn so renderer load/show events are
+  // not delayed by Windows usb/libusb initialization inside adbkit. It starts on
+  // its own: a failure in the optional setup below (downloads, stats, MCP) once
+  // left the app with no adb path and no device at all.
+  setTimeout(startAdb, 0);
+
+  try {
+    await setBrowserProxy();
+    // Every download in this session (webviews included) goes through the manager
+    downloadManager.attach(mainWindow.webContents.session);
+    // ...and every request through the lockdown guard + traffic counters
+    const requests = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] };
+    const webRequest = mainWindow.webContents.session.webRequest;
+    webRequest.onBeforeRequest(requests, (details, callback) => {
+      if (!connectionManager.isTunnelActive() || isBlockedBrowserTargetUrl(details.url)) {
+        callback({ cancel: true });
+        return;
+      }
+      stats.onRequest(details);
+      callback({});
+    });
+    webRequest.onResponseStarted(requests, (details) => {
+      stats.onResponse({ url: details.url, contentLength: contentLengthOf(details.responseHeaders), fromCache: details.fromCache });
+    });
+    webRequest.onErrorOccurred(requests, (details) => stats.onError(details));
+    setupMcp();
+    await syncMcpServer();
+  } catch (err) {
+    console.error('[App] Optional setup failed (proxy lock, downloads, stats or MCP):', (err && err.stack) || err);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('adb:error', { message: `Part of the app failed to start: ${err.message}` });
     }
-    stats.onRequest(details);
-    callback({});
-  });
-  webRequest.onResponseStarted(requests, (details) => {
-    stats.onResponse({ url: details.url, contentLength: contentLengthOf(details.responseHeaders), fromCache: details.fromCache });
-  });
-  webRequest.onErrorOccurred(requests, (details) => stats.onError(details));
-  setupMcp();
-  await syncMcpServer();
+  }
   perf.mark(`createWindow() complete (${Date.now() - windowStart}ms)`);
   perf.summary(); // Log sync startup summary (window visible)
+}).catch((err) => {
+  // Shown, not just logged: a startup that died silently looked like "no device"
+  console.error('[App] Startup failed:', (err && err.stack) || err);
+  dialog.showErrorBox('ADB Proxy Browser failed to start', String((err && err.message) || err));
+});
 
-  // Initialize ADB on the next event-loop turn so renderer load/show events are
-  // not delayed by Windows usb/libusb initialization inside adbkit.
-  setTimeout(() => {
-    const adbStart = Date.now();
-    connectionManager.init().then(() => {
-      const adbManager = connectionManager.adbManager;
-      if (adbManager.isReady()) {
-        perf.mark(`ADB init complete (${Date.now() - adbStart}ms)`);
-        perf.summary(); // Log full startup summary (ADB ready)
-        // Push device list to renderer once ADB is ready
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          const devices = adbManager.getDevices();
-          mainWindow.webContents.send('device:changed', devices);
-          // Forwarding works without adbkit; device tracking polls and clipboard
-          // sync is off. Tell the renderer without the blocking "ADB not found" UI.
-          if (!adbManager.client) {
-            const degraded = adbManager.getServerError();
-            mainWindow.webContents.send('adb:error', {
-              message: degraded ? degraded.message : 'ADB library (adbkit) unavailable',
-              help: 'Device list is polled every few seconds; clipboard sync needs the adbkit library.',
-              fatal: false
-            });
-          }
-        }
-      } else {
-        // ADB server not running - inform renderer
-        const serverError = adbManager.getServerError();
-        const msg = serverError ? serverError.message : 'ADB server not running';
-        perf.mark(`ADB init skipped (${Date.now() - adbStart}ms): ${msg}`);
-        perf.summary();
-        if (mainWindow && !mainWindow.isDestroyed()) {
+// ADB init, with its outcome pushed to the renderer
+function startAdb() {
+  const adbStart = Date.now();
+  connectionManager.init().then(() => {
+    const adbManager = connectionManager.adbManager;
+    if (adbManager.isReady()) {
+      perf.mark(`ADB init complete (${Date.now() - adbStart}ms)`);
+      perf.summary(); // Log full startup summary (ADB ready)
+      // Push device list to renderer once ADB is ready
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        const devices = adbManager.getDevices();
+        mainWindow.webContents.send('device:changed', devices);
+        // Forwarding works without adbkit; device tracking polls and clipboard
+        // sync is off. Tell the renderer without the blocking "ADB not found" UI.
+        if (!adbManager.client) {
+          const degraded = adbManager.getServerError();
           mainWindow.webContents.send('adb:error', {
-            message: msg,
-            help: serverError ? serverError.help : 'Please start ADB server manually'
+            message: degraded ? degraded.message : 'ADB library (adbkit) unavailable',
+            help: 'Device list is polled every few seconds; clipboard sync needs the adbkit library.',
+            fatal: false
           });
         }
       }
-
-      // Startup errors were just pushed; from now on only a restart that gave up
-      // (server still down) is worth interrupting the user for.
-      adbManager.onServerError((err) => {
-        if (adbManager.isReady() || !mainWindow || mainWindow.isDestroyed()) return;
-        mainWindow.webContents.send('adb:error', { message: err.message, help: err.help, fatal: err.fatal });
-      });
-    }).catch(err => {
-      perf.mark(`ADB init FAILED (${Date.now() - adbStart}ms): ${err.message}`);
-      perf.summary(); // Log full startup summary (ADB failed)
+    } else {
+      // ADB server not running - inform renderer
+      const serverError = adbManager.getServerError();
+      const msg = serverError ? serverError.message : 'ADB server not running';
+      perf.mark(`ADB init skipped (${Date.now() - adbStart}ms): ${msg}`);
+      perf.summary();
       if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('adb:error', { message: err.message });
+        mainWindow.webContents.send('adb:error', {
+          message: msg,
+          help: serverError ? serverError.help : 'Please start ADB server manually'
+        });
       }
+    }
+
+    // Startup errors were just pushed; from now on only a restart that gave up
+    // (server still down) is worth interrupting the user for.
+    adbManager.onServerError((err) => {
+      if (adbManager.isReady() || !mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.webContents.send('adb:error', { message: err.message, help: err.help, fatal: err.fatal });
     });
-  }, 0);
-});
+  }).catch(err => {
+    perf.mark(`ADB init FAILED (${Date.now() - adbStart}ms): ${err.message}`);
+    perf.summary(); // Log full startup summary (ADB failed)
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('adb:error', { message: err.message });
+    }
+  });
+}
 
 app.on('activate', () => {
   // macOS: Re-create window when dock icon is clicked
