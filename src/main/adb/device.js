@@ -7,6 +7,17 @@ const fs = require('fs');
 const { getBundledAdbPath } = require('./download');
 const { isNetworkAdbSerial } = require('../network-lock');
 
+// adb.exe/adb in any PATH entry, without spawning anything
+function adbOnPath() {
+  const exe = process.platform === 'win32' ? 'adb.exe' : 'adb';
+  for (const dir of String(process.env.PATH || '').split(process.platform === 'win32' ? ';' : ':')) {
+    if (!dir) continue;
+    const candidate = path.join(dir.replace(/^"|"$/g, ''), exe);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
 const ADB_SERVER_PORT = 5037;
 const HEALTH_CHECK_INTERVAL = 5000;
 const INITIAL_DEVICE_RETRY_COUNT = 6;
@@ -18,20 +29,17 @@ const MAX_RESTART_ATTEMPTS = 5;
 // Platform-specific adb binary paths
 const ADB_PATHS = {
   win32: [
-    getBundledAdbPath(),
     path.join(process.env.LOCALAPPDATA || '', 'Android', 'Sdk', 'platform-tools', 'adb.exe'),
     path.join(process.env.USERPROFILE || '', 'AppData', 'Local', 'Android', 'Sdk', 'platform-tools', 'adb.exe'),
     'C:\\Program Files\\Android\\Android Studio\\platform-tools\\adb.exe',
     'C:\\Android\\platform-tools\\adb.exe',
   ],
   darwin: [
-    getBundledAdbPath(),
     '/usr/local/bin/adb',
     '/opt/homebrew/bin/adb',
     path.join(process.env.HOME || '', 'Library', 'Android', 'sdk', 'platform-tools', 'adb'),
   ],
   linux: [
-    getBundledAdbPath(),
     '/usr/bin/adb',
     '/usr/local/bin/adb',
     path.join(process.env.HOME || '', 'Android', 'Sdk', 'platform-tools', 'adb'),
@@ -44,17 +52,19 @@ const ADB_PATHS = {
  */
 function findAdbPath() {
   const platform = process.platform;
-  const paths = ADB_PATHS[platform] || [];
+  // The user's own adb first (known locations, then PATH): it is the one that
+  // works for them, and a second adb of another version fights it over the adb
+  // server. The bundled copy only when none is found.
+  const paths = [...(ADB_PATHS[platform] || []), adbOnPath(), getBundledAdbPath()].filter(Boolean);
 
   for (const adbPath of paths) {
-    if (adbPath && fs.existsSync(adbPath)) {
+    if (fs.existsSync(adbPath)) {
       console.log(`[ADB] Found adb at: ${adbPath}`);
       return adbPath;
     }
   }
 
-  // Fallback to 'adb' in PATH
-  console.warn('[ADB] ADB not found in known locations, using system PATH');
+  console.warn('[ADB] ADB not found anywhere, trying "adb" from PATH');
   return 'adb';
 }
 

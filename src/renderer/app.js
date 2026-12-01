@@ -1139,6 +1139,11 @@ class TabManager {
         window.electronAPI.deleteHistory(message.substring('__HISTORY_DELETE__:'.length)).then(refreshHistoryTabs).catch(() => {});
         return;
       }
+      if (message === '__ADB_DIAG__') {
+        const show = (r) => webview.executeJavaScript('window.setAdbDiag(' + JSON.stringify(r) + ')').catch(() => {});
+        window.electronAPI.diagnoseAdb().then(show).catch((err) => show({ adbPath: '?', version: err.message, serverRunning: false, ready: false, devices: [], output: '' }));
+        return;
+      }
       if (message === '__STATS_RESET__') {
         window.electronAPI.resetStats().then(refreshStatsTabs).catch(() => {});
         showToast('Counters reset', 'muted');

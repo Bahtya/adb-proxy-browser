@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ADB management
   downloadAdb: () => ipcRenderer.invoke('adb:download'),
   retryAdb: () => ipcRenderer.invoke('adb:retry'),
+  diagnoseAdb: () => ipcRenderer.invoke('adb:diagnose'),
   onAdbDownloadProgress: (callback) => ipcRenderer.on('adb:downloadProgress', (event, data) => callback(data)),
 
   // Connection management

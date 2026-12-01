@@ -23,7 +23,7 @@ installProcessNetworkLock();
 const { getAdbManager } = require('./adb');
 const { probeTunnel } = require('./tunnel-probe');
 const TrayManager = require('./tray');
-const { logFile, getLogPath, openLogFolder, clearLogs } = require('./logger');
+const { getLogPath, openLogFolder, clearLogs, chromiumLogFile } = require('./logger');
 const ClipboardManager = require('./clipboard');
 const TerminalManager = require('./terminal');
 const { DownloadManager } = require('./downloads');
@@ -38,7 +38,8 @@ const cdp = require('./mcp/cdp');
 // Chromium's own file logging: every console.log/error from the main process lands
 // in <userData>/logs/app.log (truncated per launch). Must be set before app ready.
 app.commandLine.appendSwitch('enable-logging', 'file');
-app.commandLine.appendSwitch('log-file', logFile);
+// Chromium internals go to their own file; app.log is written by logger.js
+app.commandLine.appendSwitch('log-file', chromiumLogFile);
 
 // Chromium zero-NIC lockdown: disable OS DNS, QUIC, WebRTC non-proxied UDP, DoH, and background networking.
 for (const [switchName, switchVal] of CHROMIUM_LOCKDOWN_SWITCHES) {
@@ -522,7 +523,7 @@ function setupMcp() {
     terminalManager: () => terminalManager,
     downloadManager: () => downloadManager,
     probeTunnel,
-    logFile,
+    logFile: getLogPath(),
     runAdb: (args) => connectionManager.adbManager.runAdb(args),
     syncMcp: () => setTimeout(() => syncMcpServer(), 200),
     zoom: (id, action) => {
@@ -637,6 +638,11 @@ async function createWindow() {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('window:maximizedChanged', false);
   });
   perf.mark('createWindow() - BrowserWindow created');
+
+  // The renderer's warnings and errors go into app.log through us
+  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+    if (level >= 2) console.warn('[renderer]', message, '(' + sourceId + ':' + line + ')');
+  });
 
   // Load the renderer
   perf.mark('createWindow() - loading index.html');
@@ -899,6 +905,7 @@ function setupIpc() {
 
   // Log: Get log path
   ipcMain.handle('log:getPath', () => getLogPath());
+  ipcMain.handle('adb:diagnose', () => require('./adb/diagnose').diagnose(connectionManager.adbManager));
 
   // Log: Open log folder
   ipcMain.handle('log:openFolder', () => {

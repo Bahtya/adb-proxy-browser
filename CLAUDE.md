@@ -51,6 +51,7 @@ Browser -> adb forward (local 7890) -> Phone Proxy (remote 7890) -> Internet
 - Page zoom (`zoomStep`) and DevTools (F12 / Ctrl+Shift+I, detached window) live in index.js: applied on the guest webContents via IPC, and by `before-input-event` for keys pressed inside pages
 - `mcp/` - MCP server inside the app (Streamable HTTP, `src/main/mcp/server.js`) with two tools: `browser` (actions on the app's tabs, a port of Magpie's browser extension CDP layer in `cdp.js`/`snapshot.js`/`keys.js`/`human.js`, MIT) and `app` (status/config/connect/adb/terminals/downloads/log_tail/eval_host/screenshot/debug the app itself). Tabs are reached through the renderer's tabManager (`mcp:request` / `mcp:respond` IPC)
 - `tray.js` - System tray integration
+- `logger.js` - app.log (main-process console, teed, plus renderer warnings/errors relayed) and chromium.log (Chromium internals via --enable-logging); diagnostics for 'no device' also on the status page (ADB diagnostics → `adb:diagnose`)
 - `stats.js` - Traffic counters for the statistics panel, fed by the session's webRequest events (requests, bytes by Content-Length, cache hits, errors, per-host, per-minute)
 
 **Renderer** (`src/renderer/`)
