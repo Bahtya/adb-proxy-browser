@@ -1,9 +1,11 @@
 const { spawn } = require('child_process');
+const { AdbSocketClient } = require('./socket-client');
 const { isNetworkAdbSerial, createLockError, getLockedAdbEnv } = require('../network-lock');
 
 class PortForwarder {
-  constructor(adbPath) {
+  constructor(adbPath, socketClient = new AdbSocketClient({ host: '127.0.0.1', port: 5037 })) {
     this.adbPath = adbPath;
+    this.socketClient = socketClient;
     this.activeForwards = new Map(); // deviceId -> [{localPort, remotePort}]
   }
 
@@ -42,7 +44,60 @@ class PortForwarder {
     this.activeForwards.set(deviceId, nextForwards);
   }
 
-  _runAdb(args, { allowFailure = false } = {}) {
+  async _runAdbViaSocket(args) {
+    if (!this.socketClient) return null;
+
+    if (args.length === 1 && args[0] === 'version') {
+      const stdout = await this.socketClient.version();
+      return { code: 0, stdout, stderr: '' };
+    }
+    if (args.length === 1 && args[0] === 'devices') {
+      const list = await this.socketClient.listDevices();
+      const body = list.map((d) => `${d.id}\t${d.type}`).join('\n');
+      return { code: 0, stdout: body ? `List of devices attached\n${body}\n` : 'List of devices attached\n', stderr: '' };
+    }
+    if (args.length === 2 && args[0] === 'devices' && args[1] === '-l') {
+      const stdout = await this.socketClient.listDevices({ long: true });
+      return { code: 0, stdout, stderr: '' };
+    }
+    if (args.length === 2 && args[0] === 'forward' && args[1] === '--list') {
+      const stdout = await this.socketClient.listForwards();
+      return { code: 0, stdout, stderr: '' };
+    }
+    if (args[0] === '-s' && args[1]) {
+      const serial = args[1];
+      if (args[2] === 'forward' && args[3] === '--remove' && args[4] && args.length === 5) {
+        await this.socketClient.killForward(serial, args[4]);
+        return { code: 0, stdout: '', stderr: '' };
+      }
+      if (args[2] === 'forward' && args[3] && args[4] && !args[3].startsWith('-') && args.length === 5) {
+        await this.socketClient.forward(serial, args[3], args[4]);
+        return { code: 0, stdout: '', stderr: '' };
+      }
+      if (args[2] === 'shell') {
+        return this.socketClient.execShell(serial, args.slice(3).join(' '));
+      }
+    }
+    return null;
+  }
+
+  async _runAdb(args, { allowFailure = false } = {}) {
+    try {
+      const socketResult = await this._runAdbViaSocket(args);
+      if (socketResult) {
+        if (socketResult.code !== 0 && !allowFailure) {
+          const details = (socketResult.stderr || socketResult.stdout || '').trim() || `adb exited with code ${socketResult.code}`;
+          throw new Error(details);
+        }
+        return socketResult;
+      }
+    } catch (err) {
+      if (allowFailure) {
+        return { code: 1, stdout: '', stderr: err.message };
+      }
+      throw err;
+    }
+
     if (!this.adbPath) {
       return Promise.reject(new Error('ADB binary path is not set'));
     }
@@ -50,7 +105,8 @@ class PortForwarder {
     return new Promise((resolve, reject) => {
       const proc = spawn(this.adbPath, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: getLockedAdbEnv()
+        env: getLockedAdbEnv(),
+        windowsHide: true
       });
 
       let stdout = '';

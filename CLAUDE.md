@@ -43,7 +43,7 @@ Browser -> adb forward (local 7890) -> Phone Proxy (remote 7890) -> Internet
 
 **Main Process** (`src/main/`)
 - `index.js` - Entry point, ConnectionManager orchestrates ADB + browser proxy
-- `adb/` - Device detection and port forwarding (adb binary + adbkit for tracking/clipboard)
+- `adb/` - Device detection and port forwarding via pure-JS AOSP Smartsocket protocol (`127.0.0.1:5037`, `socket-client.js`), avoiding runtime `adb.exe` child processes and native USB addons
 - `tunnel-probe.js` - Checks the tunnel is alive and the phone's proxy answers
 - `config-store.js` - Settings persisted to `<userData>/config.json` (validated)
 - `terminal.js` - Terminal sessions (any number of `adb shell` / SSH-over-forward shells, one shared SSH forward); emits `data`/`close`, index.js relays them
@@ -70,5 +70,5 @@ Browser -> adb forward (local 7890) -> Phone Proxy (remote 7890) -> Internet
 ## Tech Stack
 
 - Electron 28
-- adbkit (device tracking only), usb (adbkit's libusb binding). Clipboard sync does NOT use adbkit: it shells out `cmd clipboard get/set-text` through the adb binary (Android 10+, support varies by build), so it works even where adbkit's native addon fails to load
-- adb binary via `child_process` (server start, forward, device list)
+- Pure-JS ADB Smartsocket protocol (`src/main/adb/socket-client.js`) over `127.0.0.1:5037` for device tracking, forwarding, diagnostics, interactive shell, and clipboard sync (no `adbkit` / `usb` native addon)
+- `adb` binary (`windowsHide: true`) used only to bootstrap `adb start-server` when the daemon is not running yet

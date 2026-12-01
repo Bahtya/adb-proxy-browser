@@ -166,7 +166,8 @@ const tests = {
   trackingRetiresPrevious,
   probeClassifiesPhoneSide,
   initWithoutAdbkitStaysUsable,
-  devicePreference
+  devicePreference,
+  socketClientProtocolRoundTrip
 };
 
 // CI fix: extraction uses tar/unzip via execFile, surfaces stderr, and the zip layout
@@ -299,6 +300,147 @@ async function probeClassifiesPhoneSide() {
   // them and, with an otherwise empty loop, Node exits before the callback fires.
   for (const socket of sockets) socket.destroy();
   for (const server of [httpServer, socksServer, refusedServer, silentServer]) server.close();
+}
+
+// Protocol round-trip over 127.0.0.1 Smartsocket without spawning adb.exe or loading adbkit/usb
+async function socketClientProtocolRoundTrip() {
+  const net = require('net');
+  const { AdbSocketClient, encodeFrame } = require(path.join(root, 'src/main/adb/socket-client.js'));
+
+  const sockets = new Set();
+  const trackFrames = [];
+  let trackIdx = 0;
+
+  const writeLenFrame = (socket, str) => {
+    const buf = Buffer.from(str, 'utf8');
+    socket.write(Buffer.from(buf.length.toString(16).padStart(4, '0'), 'ascii'));
+    if (buf.length) socket.write(buf);
+  };
+
+  const server = await new Promise((resolve) => {
+    const srv = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket));
+
+      let buf = Buffer.alloc(0);
+      let state = 'host';
+      let selectedSerial = '';
+
+      const onData = (chunk) => {
+        buf = Buffer.concat([buf, chunk]);
+        while (buf.length >= 4) {
+          if (state === 'interactive') {
+            socket.write(buf);
+            buf = Buffer.alloc(0);
+            return;
+          }
+          const len = parseInt(buf.subarray(0, 4).toString('ascii'), 16);
+          if (!Number.isFinite(len) || buf.length < 4 + len) return;
+          const cmd = buf.subarray(4, 4 + len).toString('utf8');
+          buf = buf.subarray(4 + len);
+
+          if (cmd === 'host:version') {
+            socket.write('OKAY');
+            writeLenFrame(socket, '0029');
+            socket.end();
+          } else if (cmd === 'host:devices') {
+            socket.write('OKAY');
+            writeLenFrame(socket, 'usb-1\tdevice\n');
+            socket.end();
+          } else if (cmd === 'host:devices-l') {
+            socket.write('OKAY');
+            writeLenFrame(socket, 'usb-1 device product:p model:M transport_id:1\n');
+            socket.end();
+          } else if (cmd === 'host:list-forward') {
+            socket.write('OKAY');
+            writeLenFrame(socket, 'usb-1 tcp:7890 tcp:7890\n');
+            socket.end();
+          } else if (cmd.startsWith('host-serial:') && cmd.includes(':forward:')) {
+            socket.write('OKAY');
+            socket.end('OKAY');
+          } else if (cmd.startsWith('host-serial:') && cmd.includes(':killforward:')) {
+            socket.write('OKAY');
+            socket.end('OKAY');
+          } else if (cmd === 'host:track-devices') {
+            socket.write('OKAY');
+            for (const f of trackFrames) writeLenFrame(socket, f);
+            trackIdx = trackFrames.length;
+          } else if (cmd.startsWith('host:transport:')) {
+            selectedSerial = cmd.slice('host:transport:'.length);
+            socket.write('OKAY');
+          } else if (cmd.startsWith('shell:')) {
+            const shellCmd = cmd.slice('shell:'.length);
+            socket.write('OKAY');
+            if (!shellCmd) {
+              state = 'interactive';
+              socket.write(`welcome:${selectedSerial}\n`);
+            } else if (shellCmd.includes('fail-cmd')) {
+              socket.end('bad command\n__ADB_RC__:42\n');
+            } else {
+              socket.end(`ok:${selectedSerial}:${shellCmd.split(';')[0]}\n__ADB_RC__:0\n`);
+            }
+          } else {
+            socket.write('FAIL');
+            writeLenFrame(socket, `unknown cmd: ${cmd}`);
+            socket.end();
+          }
+        }
+      };
+      socket.on('data', onData);
+    });
+    srv.listen(0, '127.0.0.1', () => resolve(srv));
+  });
+
+  const client = new AdbSocketClient({ host: '127.0.0.1', port: server.address().port });
+  assert.strictEqual(encodeFrame('host:version').toString('utf8'), '000chost:version');
+  assert.strictEqual(await client.version(), 'Android Debug Bridge server protocol v41');
+  assert.deepStrictEqual(await client.listDevices(), [{ id: 'usb-1', type: 'device' }]);
+  assert.ok((await client.listDevices({ long: true })).includes('transport_id:1'));
+  assert.strictEqual(await client.listForwards(), 'usb-1 tcp:7890 tcp:7890\n');
+  assert.strictEqual(await client.forward('usb-1', 'tcp:7890', 'tcp:7890'), true);
+  assert.strictEqual(await client.killForward('usb-1', 'tcp:7890'), true);
+
+  // PortForwarder routes standard commands over socketClient without spawning adb binary
+  const fw = new PortForwarder('nonexistent-adb', client);
+  const vRes = await fw._runAdb(['version']);
+  assert.strictEqual(vRes.stdout, 'Android Debug Bridge server protocol v41');
+  const dRes = await fw._runAdb(['devices']);
+  assert.ok(dRes.stdout.includes('usb-1\tdevice'));
+  const shOk = await fw._runAdb(['-s', 'usb-1', 'shell', 'getprop']);
+  assert.strictEqual(shOk.code, 0);
+  assert.ok(shOk.stdout.includes('ok:usb-1:getprop'));
+  const shFail = await fw._runAdb(['-s', 'usb-1', 'shell', 'fail-cmd'], { allowFailure: true });
+  assert.strictEqual(shFail.code, 42);
+  assert.strictEqual(shFail.stdout, 'bad command');
+
+  // trackDevices emits add/end cleanly
+  trackFrames.push('usb-1\tdevice\n');
+  const tracker = await client.trackDevices();
+  const added = await new Promise((resolve) => tracker.once('add', resolve));
+  assert.deepStrictEqual(added, { id: 'usb-1', type: 'device' });
+  const ended = new Promise((resolve) => tracker.once('end', () => resolve(true)));
+  await tracker.end();
+  assert.strictEqual(await ended, true);
+  assert.ok(trackIdx >= 1);
+
+  // openInteractiveShell streams bidirectional data cleanly
+  const shellProc = await client.openInteractiveShell('usb-1');
+  const got = await new Promise((resolve) => {
+    let text = '';
+    shellProc.stdout.on('data', (d) => {
+      text += d.toString('utf8');
+      if (text.includes('echo-back')) resolve(text);
+    });
+    shellProc.once('spawn', () => shellProc.stdin.write('echo-back'));
+  });
+  assert.ok(got.includes('welcome:usb-1') && got.includes('echo-back'));
+  await new Promise((resolve) => {
+    shellProc.once('close', resolve);
+    shellProc.kill();
+  });
+
+  for (const s of sockets) s.destroy();
+  await new Promise((resolve) => server.close(resolve));
 }
 
 (async () => {

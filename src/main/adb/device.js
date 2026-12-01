@@ -5,6 +5,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const { getBundledAdbPath } = require('./download');
+const { AdbSocketClient } = require('./socket-client');
 const { isNetworkAdbSerial, getLockedAdbEnv } = require('../network-lock');
 
 const ADB_SERVER_PORT = 5037;
@@ -108,51 +109,19 @@ class DeviceManager extends EventEmitter {
     this._gaveUp = false;
     this._startHealthCheck();
 
-    // Prime the device list via `adb devices` before loading adbkit.
-    // adbkit pulls in the usb native addon on Windows, which can block the
-    // main process for a long time in packaged builds. The binary query is
-    // enough to surface an already-connected device to the UI immediately.
+    // Prime the device list via direct 127.0.0.1:5037 socket before starting tracker
     await this._updateDevicesWithRetry(INITIAL_DEVICE_RETRY_COUNT, INITIAL_DEVICE_RETRY_DELAY_MS);
 
-    // Initialize adbkit client
-    try {
-      // Prefer adbkit from package.json; keep compatibility with devicefarmer fork if present.
-      let adbkit;
-      try {
-        adbkit = require('adbkit');
-      } catch (errPrimary) {
-        const missingPrimary = errPrimary && errPrimary.code === 'MODULE_NOT_FOUND';
-        if (!missingPrimary) throw errPrimary;
-        try {
-          const fallback = require('@devicefarmer/adbkit');
-          adbkit = fallback.default || fallback;
-        } catch (errFallback) {
-          throw new Error(
-            `Unable to load ADB library. Tried "adbkit" and "@devicefarmer/adbkit". ${errPrimary.message}`
-          );
-        }
-      }
-      this.client = adbkit.createClient({
-        bin: this._adbPath,
-        host: '127.0.0.1',
-        port: ADB_SERVER_PORT
-      });
+    // Use pure-JS ADB Smartsocket client over 127.0.0.1:5037 (no adbkit / native usb addon)
+    this.client = new AdbSocketClient({
+      host: '127.0.0.1',
+      port: ADB_SERVER_PORT
+    });
 
-      // Start adbkit tracking in the background so a slow tracker does not
-      // block packaged-app startup or initial device visibility.
-      this._startTracking().catch((trackingErr) => {
-        console.error('[ADB] Background tracking failed:', trackingErr.message);
-      });
-      console.log('[ADB] Device manager initialized');
-    } catch (err) {
-      console.error('[ADB] Failed to initialize adbkit:', err.message);
-      // fatal only when nothing works; with the server up, forwarding still does
-      this.emit('server:error', {
-        message: `ADB kit error: ${err.message}`,
-        fatal: !this._serverRunning,
-        help: 'Device list is polled every few seconds; clipboard sync needs the adbkit library.'
-      });
-    }
+    Promise.resolve(this._startTracking()).catch((trackingErr) => {
+      console.error('[ADB] Background tracking failed:', trackingErr.message);
+    });
+    console.log('[ADB] Device manager initialized');
   }
 
   /**
@@ -203,7 +172,8 @@ class DeviceManager extends EventEmitter {
 
       const proc = spawn(this._adbPath, ['start-server'], {
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: getLockedAdbEnv()
+        env: getLockedAdbEnv(),
+        windowsHide: true
       });
 
       let stdout = '';
@@ -295,7 +265,10 @@ class DeviceManager extends EventEmitter {
       if (this._ticking) return;
       this._ticking = true;
       try {
-        const isRunning = await this._checkServerRunningWithRetry();
+        // When the persistent track-devices socket is alive, avoid extra 5s loopback probes.
+        const isRunning = (this._serverRunning && this.tracker)
+          ? true
+          : await this._checkServerRunningWithRetry();
 
         if (!isRunning) {
           if (this._serverRunning) {
@@ -409,19 +382,25 @@ class DeviceManager extends EventEmitter {
     const tracker = await this.client.trackDevices();
     this.tracker = tracker;
 
+    let receivedSnapshot = false;
+    tracker.on('snapshot', (devices) => {
+      receivedSnapshot = true;
+      this._applyRawDevices(devices);
+    });
+
     tracker.on('add', (device) => {
       console.log(`[ADB] Device connected: ${device.id} (${device.type})`);
-      this._updateDevices();
+      if (!receivedSnapshot) this._updateDevices();
     });
 
     tracker.on('remove', (device) => {
       console.log(`[ADB] Device disconnected: ${device.id}`);
-      this._updateDevices();
+      if (!receivedSnapshot) this._updateDevices();
     });
 
     tracker.on('change', (device) => {
       console.log(`[ADB] Device changed: ${device.id} (${device.type})`);
-      this._updateDevices();
+      if (!receivedSnapshot) this._updateDevices();
     });
 
     tracker.on('end', () => {
@@ -452,26 +431,9 @@ class DeviceManager extends EventEmitter {
     return this.devices;
   }
 
-  /**
-   * Update device list
-   */
-  async _updateDevices() {
-    let devices = await this._listDevicesViaAdbBinary();
-    // null = adb could not be asked, [] = adb says nothing is attached. Without a
-    // client there is no second opinion, so keep the last known list rather than
-    // announcing a phantom unplug (which resets state and churns reconnects).
-    if (devices === null || (devices.length === 0 && this.client)) {
-      if (!this.client) return this.devices;
-      try {
-        devices = await this.client.listDevices();
-      } catch (err) {
-        console.error('[ADB] Failed to list devices via adbkit:', err.message);
-        return this.devices;
-      }
-    }
-
+  _applyRawDevices(rawDevices) {
     // USB-only ADB lockdown: drop wireless/TCP-IP ADB endpoints (e.g. 192.168.x.x:5555)
-    devices = (devices || []).filter((d) => {
+    const devices = (rawDevices || []).filter((d) => {
       if (isNetworkAdbSerial(d.id)) {
         console.warn(`[ADB] Ignoring network/wireless ADB device under USB-only lock: ${d.id}`);
         return false;
@@ -489,53 +451,39 @@ class DeviceManager extends EventEmitter {
     return this.devices;
   }
 
-  // Resolves the parsed list, or null when adb could not be asked (spawn error,
-  // non-zero exit, timeout). Null must not be mistaken for "no devices attached".
+  /**
+   * Update device list
+   */
+  async _updateDevices() {
+    let devices = await this._listDevicesViaAdbBinary();
+    // null = adb could not be asked, [] = adb says nothing is attached. Without a
+    // client there is no second opinion, so keep the last known list rather than
+    // announcing a phantom unplug (which resets state and churns reconnects).
+    if (devices === null || (devices.length === 0 && this.client)) {
+      if (!this.client) return this.devices;
+      try {
+        devices = await this.client.listDevices();
+      } catch (err) {
+        console.error('[ADB] Failed to list devices via ADB socket:', err.message);
+        return this.devices;
+      }
+    }
+
+    return this._applyRawDevices(devices);
+  }
+
+  // Queries 127.0.0.1:5037 directly without spawning an adb.exe child process.
+  // Returns parsed device list, or null on socket failure.
   async _listDevicesViaAdbBinary() {
-    if (!this._adbPath) return null;
-
-    return new Promise((resolve) => {
-      const proc = spawn(this._adbPath, ['devices'], {
-        stdio: ['ignore', 'pipe', 'pipe'],
-        env: getLockedAdbEnv()
-      });
-
-      let stdout = '';
-      let stderr = '';
-      let settled = false;
-      const finish = (devices) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        resolve(devices);
-      };
-
-      proc.stdout.on('data', (data) => { stdout += data.toString(); });
-      proc.stderr.on('data', (data) => { stderr += data.toString(); });
-
-      proc.on('error', (err) => {
-        console.error('[ADB] Failed to run "adb devices":', err.message);
-        finish(null);
-      });
-
-      proc.on('close', (code) => {
-        if (code !== 0 && stderr.trim()) {
-          console.error(`[ADB] "adb devices" exited with code ${code}: ${stderr.trim()}`);
-          finish(null);
-          return;
-        }
-
-        finish(this._parseAdbDevicesOutput(stdout));
-      });
-
-      const timeout = setTimeout(() => {
-        if (!proc.killed) {
-          proc.kill();
-        }
-        console.warn('[ADB] "adb devices" timed out');
-        finish(null);
-      }, 5000);
-    });
+    try {
+      const client = (this.client && typeof this.client.listDevices === 'function')
+        ? this.client
+        : new AdbSocketClient({ host: '127.0.0.1', port: ADB_SERVER_PORT });
+      const list = await client.listDevices();
+      return Array.isArray(list) ? list : null;
+    } catch (err) {
+      return null;
+    }
   }
 
   _parseAdbDevicesOutput(output) {

@@ -146,6 +146,6 @@ npm run build:win    # 构建 Windows 安装包（或 build:mac / build:linux）
 
 <div align="center">
 
-<sub>MIT License · <a href="https://github.com/Bahtya/adb-proxy-browser">GitHub Repository</a> · Built with Electron, adbkit, xterm.js &amp; ssh2</sub>
+<sub>MIT License · <a href="https://github.com/Bahtya/adb-proxy-browser">GitHub Repository</a> · Built with Electron, xterm.js &amp; ssh2</sub>
 
 </div>

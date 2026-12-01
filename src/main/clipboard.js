@@ -6,7 +6,7 @@
 // says so in status.error instead of quietly doing nothing. One that answers with
 // nothing (some Android 10 builds) cannot be told from an empty clipboard.
 const { EventEmitter } = require('events');
-const { spawn } = require('child_process');
+const { AdbSocketClient } = require('./adb/socket-client');
 const { getLockedAdbEnv } = require('./network-lock');
 
 const POLL_MS = 2000;
@@ -14,7 +14,7 @@ const CMD_TIMEOUT_MS = 5000;
 const UNSUPPORTED = 'the phone does not support "cmd clipboard" (Android 10+; support varies by build)';
 
 class ClipboardManager extends EventEmitter {
-  constructor(adbManager, clipboard, spawnFn = spawn) {
+  constructor(adbManager, clipboard, spawnFn = null) {
     super();
     this.adbManager = adbManager;
     this.clipboard = clipboard; // electron's clipboard, injected for tests
@@ -66,16 +66,24 @@ class ClipboardManager extends EventEmitter {
   }
 
   // Runs `adb -s <serial> shell <args>` and answers { code, stdout, stderr }.
-  _shell(args) {
+  async _shell(args) {
     const device = this.adbManager.getDevice();
     const adbPath = this.adbManager.getAdbPath();
     if (!device) {
-      return Promise.resolve({ code: -1, stdout: '', stderr: 'No device' });
+      return { code: -1, stdout: '', stderr: 'No device' };
+    }
+    if (typeof this._spawn !== 'function') {
+      try {
+        return await new AdbSocketClient().execShell(device.id, args.join(' '), CMD_TIMEOUT_MS);
+      } catch (err) {
+        return { code: -1, stdout: '', stderr: err.message };
+      }
     }
     return new Promise((resolve) => {
       const proc = this._spawn(adbPath, ['-s', device.id, 'shell', ...args], {
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: getLockedAdbEnv()
+        env: getLockedAdbEnv(),
+        windowsHide: true
       });
       let stdout = '';
       let stderr = '';

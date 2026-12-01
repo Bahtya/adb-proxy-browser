@@ -2,8 +2,8 @@
 // sessions side by side, each with its own id. Nothing electron-specific here; index.js
 // relays the 'data' and 'close' events to the renderer.
 const { EventEmitter } = require('events');
-const { spawn } = require('child_process');
 const { StringDecoder } = require('string_decoder');
+const { AdbSocketClient } = require('./adb/socket-client');
 const { getLockedAdbEnv } = require('./network-lock');
 
 // Stream chunks are batched into one IPC message per tick of this length.
@@ -24,7 +24,7 @@ function sshErrorMessage(err) {
 }
 
 class TerminalManager extends EventEmitter {
-  constructor(adbManager, spawnFn = spawn) {
+  constructor(adbManager, spawnFn = null) {
     super();
     this.adbManager = adbManager;
     this._spawn = spawnFn;
@@ -90,40 +90,57 @@ class TerminalManager extends EventEmitter {
   _openAdb(session) {
     const adbPath = this.adbManager.getAdbPath();
     return new Promise((resolve, reject) => {
-      const proc = this._spawn(adbPath, ['-s', session.device.id, 'shell'], {
-        stdio: ['pipe', 'pipe', 'pipe'],
-        env: getLockedAdbEnv()
-      });
-      session.adbProcess = proc;
+      let proc = null;
       let settled = false;
 
-      proc.stdout.on('data', (chunk) => this._push(session, chunk));
-      proc.stderr.on('data', (chunk) => this._push(session, chunk));
+      const attachProc = (handle) => {
+        proc = handle;
+        session.adbProcess = proc;
 
-      proc.on('spawn', () => {
-        if (settled) return;
-        settled = true;
-        resolve();
-      });
+        proc.stdout.on('data', (chunk) => this._push(session, chunk));
+        proc.stderr.on('data', (chunk) => this._push(session, chunk));
 
-      proc.on('error', (err) => {
-        const reason = `ADB shell error: ${err.message}`;
+        proc.on('spawn', () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        });
+
+        proc.on('error', (err) => {
+          const reason = `ADB shell error: ${err.message}`;
+          if (!settled) {
+            settled = true;
+            reject(new Error(`Failed to start adb shell: ${err.message}`));
+          }
+          this._end(session, reason);
+        });
+
+        proc.on('close', (code, signal) => {
+          const reason = signal
+            ? `ADB shell closed by signal ${signal}`
+            : `ADB shell exited${typeof code === 'number' ? ` (${code})` : ''}`;
+          if (!settled) {
+            settled = true;
+            reject(new Error(reason));
+          }
+          this._end(session, reason);
+        });
+      };
+
+      if (typeof this._spawn === 'function') {
+        attachProc(this._spawn(adbPath, ['-s', session.device.id, 'shell'], {
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: getLockedAdbEnv(),
+          windowsHide: true
+        }));
+        return;
+      }
+
+      new AdbSocketClient().openInteractiveShell(session.device.id).then(attachProc, (err) => {
         if (!settled) {
           settled = true;
           reject(new Error(`Failed to start adb shell: ${err.message}`));
         }
-        this._end(session, reason);
-      });
-
-      proc.on('close', (code, signal) => {
-        const reason = signal
-          ? `ADB shell closed by signal ${signal}`
-          : `ADB shell exited${typeof code === 'number' ? ` (${code})` : ''}`;
-        if (!settled) {
-          settled = true;
-          reject(new Error(reason));
-        }
-        this._end(session, reason);
       });
     });
   }

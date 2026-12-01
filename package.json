@@ -25,9 +25,7 @@
     "url": "https://github.com/Bahtya/adb-proxy-browser.git"
   },
   "dependencies": {
-    "adbkit": "^2.11.1",
-    "ssh2": "^1.17.0",
-    "usb": "^2.11.0"
+    "ssh2": "^1.17.0"
   },
   "devDependencies": {
     "electron": "^28.0.0",
