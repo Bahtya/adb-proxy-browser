@@ -341,6 +341,8 @@ let terminalManager = null;
 let downloadManager = null;
 let mcpServer = null;
 const stats = new Stats();
+// Last probes, for the statistics panel
+const probeHistory = [];
 let clipboardManager = null;
 
 // History management
@@ -461,6 +463,11 @@ function deleteHistory(url) {
 }
 
 // ---- MCP: the agent's way into this app and its pages (see mcp/) ----
+// One way to the renderer, for every module-level function that needs it
+function sendToRenderer(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+}
+
 // Requests to the renderer, whose tabManager owns the tabs; one answer per id.
 let rendererRequestId = 0;
 const rendererPending = new Map();
@@ -845,7 +852,6 @@ function setupIpc() {
   // (see tunnel-probe.js). Only the tunnel part drives reconnects: rebuilding the
   // forward cannot revive Clash, a dead proxy is just reported.
   let probeFailures = 0;
-  const probeHistory = [];
   ipcMain.handle('connection:probe', async () => {
     const status = connectionManager.getStatus();
     // Always return current device list and connected flag
@@ -1039,9 +1045,6 @@ app.whenReady().then(async () => {
   });
 
   terminalManager = new TerminalManager(connectionManager.adbManager);
-  const sendToRenderer = (channel, payload) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
-  };
   terminalManager.on('data', (id, data) => sendToRenderer('terminal:data', { id, data }));
   terminalManager.on('close', (info) => sendToRenderer('terminal:close', info));
   perf.mark('TerminalManager created');
