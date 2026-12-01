@@ -4,6 +4,8 @@
   box-sizing: border-box;
 }
 
+:root,
+body[data-theme="dark"],
 .app-frame[data-theme="dark"] {
   --zf-outer: #0B0D11;
   --zf-canvas: #11141B;
@@ -30,6 +32,7 @@
   --zf-pop-shadow: 0 14px 38px rgba(0, 0, 0, 0.65);
 }
 
+body[data-theme="light"],
 .app-frame[data-theme="light"] {
   --zf-outer: #EAEFF5;
   --zf-canvas: #F7F9FC;
@@ -61,7 +64,8 @@ body {
   overflow: hidden;
   font-size: 13px;
   line-height: 1.45;
-  background: #0B0D11;
+  background: var(--zf-outer);
+  color: var(--zf-text);
 }
 
 .app-frame {
@@ -1471,8 +1475,8 @@ body {
 .terminal-credential-dialog {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(4px);
+  background: rgba(5, 7, 11, 0.72);
+  backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1509,7 +1513,9 @@ body {
 .credential-checkbox label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--zf-text-2); cursor: pointer; }
 .credential-buttons { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
 .credential-buttons .btn-cancel { height: 30px; padding: 0 12px; border: none; border-radius: 8px; background: transparent; color: var(--zf-text-2); font-size: 12px; cursor: pointer; }
+.credential-buttons .btn-cancel:hover { background: var(--zf-hover); color: var(--zf-text); }
 .credential-buttons .btn-connect { height: 30px; padding: 0 14px; border: none; border-radius: 8px; background: var(--zf-accent); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+.credential-buttons .btn-connect:hover { background: var(--zf-accent-hover); }
 .credential-hint { font-size: 11px; color: var(--zf-text-3); }
 
 /* ADB Help Modal */

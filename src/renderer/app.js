@@ -672,7 +672,7 @@ class TerminalPanel {
           <p class="credential-hint">Run "sshd" in Termux on your phone first.</p>
         </div>
       `;
-      document.body.appendChild(dialog);
+      (elements.appFrame || document.body).appendChild(dialog);
 
       const usernameInput = document.getElementById('ssh-username');
       const passwordInput = document.getElementById('ssh-password');
@@ -1390,7 +1390,7 @@ function showContextMenu({ x, y, url, selectionText, webview, type }) {
   menu.innerHTML = html;
   menu.style.left = `${Math.min(x, window.innerWidth - 190)}px`;
   menu.style.top = `${Math.min(y, window.innerHeight - 220)}px`;
-  document.body.appendChild(menu);
+  (elements.appFrame || document.body).appendChild(menu);
 
   menu.addEventListener('click', (e) => {
     const action = e.target.dataset.action;
@@ -1508,6 +1508,7 @@ let currentSuggestions = [];
 function applyTheme(theme) {
   const t = theme === 'light' ? 'light' : 'dark';
   state.config.theme = t;
+  document.body.setAttribute('data-theme', t);
   elements.appFrame.setAttribute('data-theme', t);
   document.querySelectorAll('.theme-pick-card').forEach((card) => {
     card.classList.toggle('active', card.dataset.themePick === t);
@@ -2653,5 +2654,5 @@ function showAdbHelp() {
     </div>
   `;
   modal.querySelector('.btn-primary').addEventListener('click', () => modal.remove());
-  document.body.appendChild(modal);
+  (elements.appFrame || document.body).appendChild(modal);
 }
