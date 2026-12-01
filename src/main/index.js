@@ -1095,12 +1095,6 @@ app.whenReady().then(async () => {
   // Create window immediately (don't wait for ADB)
   const windowStart = Date.now();
   await createWindow();
-  // Initialize ADB on the next event-loop turn so renderer load/show events are
-  // not delayed by Windows usb/libusb initialization inside adbkit. It starts on
-  // its own: a failure in the optional setup below (downloads, stats, MCP) once
-  // left the app with no adb path and no device at all.
-  setTimeout(startAdb, 0);
-
   try {
     await setBrowserProxy();
     // Every download in this session (webviews included) goes through the manager
@@ -1130,6 +1124,10 @@ app.whenReady().then(async () => {
   }
   perf.mark(`createWindow() complete (${Date.now() - windowStart}ms)`);
   perf.summary(); // Log sync startup summary (window visible)
+
+  // Initialize ADB on the next event-loop turn so renderer load/show events are
+  // not delayed by Windows usb/libusb initialization inside adbkit.
+  setTimeout(startAdb, 0);
 }).catch((err) => {
   // Shown, not just logged: a startup that died silently looked like "no device"
   console.error('[App] Startup failed:', (err && err.stack) || err);
