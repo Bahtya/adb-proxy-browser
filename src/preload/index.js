@@ -1,6 +1,7 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  clearMemoryCache: () => webFrame.clearCache(),
   // Device management
   getDevices: () => ipcRenderer.invoke('adb:getDevices'),
   onDeviceChanged: (callback) => ipcRenderer.on('device:changed', (event, data) => callback(data)),
