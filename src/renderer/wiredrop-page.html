@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>线传</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body[data-theme="dark"] {
+      --bg: #11141B;
+      --surface: #171B24;
+      --elevated: #1E2430;
+      --hover: #252C3B;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #F4F6FA;
+      --text-2: #8B95A7;
+      --text-3: #566073;
+      --accent: #3B82F6;
+      --accent-tint: rgba(59, 130, 246, 0.16);
+      --emerald: #10B981;
+      --emerald-tint: rgba(16, 185, 129, 0.16);
+      --amber: #F59E0B;
+      --amber-tint: rgba(245, 158, 11, 0.16);
+      --rose: #EF4444;
+      --rose-tint: rgba(239, 68, 68, 0.16);
+      --glass: rgba(18, 22, 30, 0.78);
+    }
+    body[data-theme="light"] {
+      --bg: #F7F9FC;
+      --surface: #FFFFFF;
+      --elevated: #EFF3F8;
+      --hover: #E3E9F2;
+      --border: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --text: #0F172A;
+      --text-2: #64748B;
+      --text-3: #94A3B8;
+      --accent: #2563EB;
+      --accent-tint: rgba(37, 99, 235, 0.12);
+      --emerald: #059669;
+      --emerald-tint: rgba(5, 150, 105, 0.12);
+      --amber: #D97706;
+      --amber-tint: rgba(217, 119, 6, 0.12);
+      --rose: #DC2626;
+      --rose-tint: rgba(220, 38, 38, 0.11);
+      --glass: rgba(255, 255, 255, 0.86);
+    }
+    html, body { height: 100%; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+      transition: background 0.2s, color 0.2s;
+    }
+
+    .page {
+      height: 100vh;
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 26px 28px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      position: relative;
+    }
+
+    /* Calm Minimal Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .title-group {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+    .title-group h1 {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .usb-dot-btn {
+      position: relative;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.2s, background 0.2s;
+    }
+    .usb-dot-btn:hover { transform: scale(1.08); border-color: var(--border-strong); }
+    .usb-dot-btn:active { transform: scale(0.9); }
+    .usb-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--text-3);
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+    .usb-dot-btn.is-live {
+      background: var(--emerald-tint);
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+    .usb-dot-btn.is-live .usb-dot {
+      background: var(--emerald);
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.55);
+    }
+    .usb-dot-btn.is-warn {
+      background: var(--amber-tint);
+      border-color: rgba(245, 158, 11, 0.32);
+    }
+    .usb-dot-btn.is-warn .usb-dot { background: var(--amber); }
+    .usb-dot-btn.is-syncing .usb-dot { animation: syncPulse 0.7s ease-in-out infinite; }
+    @keyframes syncPulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.45); opacity: 0.65; }
+    }
+
+    /* ? Hover Tooltip */
+    .help-q {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text-3);
+      font-size: 10px;
+      font-weight: 700;
+      cursor: help;
+      opacity: 0.72;
+      transition: opacity 0.15s, border-color 0.15s, color 0.15s, transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+      outline: none;
+    }
+    .help-q:hover,
+    .help-q:focus-visible {
+      opacity: 1;
+      color: var(--accent);
+      border-color: var(--accent);
+      transform: scale(1.08);
+    }
+    .help-q::after {
+      content: attr(data-tip);
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 0;
+      transform: translateY(-4px) scale(0.96);
+      width: max-content;
+      max-width: 248px;
+      padding: 8px 11px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
+      color: var(--text);
+      font-size: 11.5px;
+      font-weight: 400;
+      line-height: 1.5;
+      white-space: normal;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 50;
+      transition: opacity 0.16s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .help-q:hover::after,
+    .help-q:focus-visible::after {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    /* Icon-Only Toolbar Actions */
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .icon-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-2);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .icon-btn:hover { background: var(--hover); border-color: var(--border-strong); color: var(--text); }
+    .icon-btn:active { transform: scale(0.88); }
+    .icon-btn.active { background: var(--accent-tint); border-color: var(--accent); color: var(--accent); }
+    .icon-btn.accent {
+      background: var(--accent-tint);
+      border-color: rgba(59, 130, 246, 0.3);
+      color: var(--accent);
+    }
+    .icon-btn.accent:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .icon-btn.danger:hover { background: var(--rose-tint); border-color: rgba(239, 68, 68, 0.35); color: var(--rose); }
+    .icon-btn.copied {
+      background: var(--emerald-tint);
+      border-color: var(--emerald);
+      color: var(--emerald);
+      transform: scale(1.06);
+    }
+    .icon-btn.spin svg { animation: spinOnce 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
+    @keyframes spinOnce {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    /* Animated QR Popover */
+    .qr-popover {
+      position: absolute;
+      top: 64px;
+      right: 28px;
+      width: 214px;
+      padding: 14px;
+      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      z-index: 30;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translateY(-8px) scale(0.95);
+      transform-origin: top right;
+      transition: opacity 0.18s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.18s;
+    }
+    .qr-popover.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateY(0) scale(1);
+    }
+    .qr-frame {
+      width: 168px;
+      height: 168px;
+      padding: 6px;
+      border-radius: 12px;
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .qr-frame svg { width: 100%; height: 100%; display: block; }
+    .qr-foot {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .qr-tip { font-size: 11.5px; color: var(--text-2); }
+    .qr-icons { display: flex; gap: 5px; }
+    .qr-icons .icon-btn { width: 26px; height: 26px; border-radius: 8px; }
+
+    /* Borderless Airy Canvas */
+    .canvas-wrap {
+      flex: 1;
+      min-height: 180px;
+      display: flex;
+      flex-direction: column;
+    }
+    textarea {
+      flex: 1;
+      width: 100%;
+      padding: 6px 2px;
+      border: none;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 15px;
+      line-height: 1.75;
+    }
+    textarea::placeholder { color: var(--text-3); }
+
+    /* Minimal Image Strip with Hover Overlay */
+    .images-strip {
+      display: none;
+      gap: 10px;
+      overflow-x: auto;
+      padding: 4px 2px 6px;
+      flex-shrink: 0;
+    }
+    .images-strip.has-items { display: flex; }
+    .images-strip::-webkit-scrollbar { height: 5px; }
+    .images-strip::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
+
+    .img-card {
+      position: relative;
+      width: 132px;
+      height: 96px;
+      flex-shrink: 0;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s, opacity 0.2s;
+    }
+    .img-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-strong);
+    }
+    .img-card.is-entering {
+      animation: cardPopIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .img-card.is-removing {
+      opacity: 0;
+      transform: scale(0.8);
+      pointer-events: none;
+    }
+    @keyframes cardPopIn {
+      from { opacity: 0; transform: scale(0.84) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .img-card img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      cursor: zoom-in;
+      background: var(--elevated);
+    }
+
+    .img-overlay {
+      position: absolute;
+      left: 50%;
+      bottom: 6px;
+      transform: translateX(-50%) translateY(6px);
+      display: flex;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 10px;
+      background: var(--glass);
+      border: 1px solid var(--border-strong);
+      backdrop-filter: blur(8px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .img-card:hover .img-overlay {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .mini-icon-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.14s, color 0.14s, transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .mini-icon-btn:hover { background: var(--hover); transform: scale(1.08); }
+    .mini-icon-btn:active { transform: scale(0.86); }
+    .mini-icon-btn.del:hover { background: var(--rose-tint); color: var(--rose); }
+    .mini-icon-btn.copied { background: var(--emerald-tint); color: var(--emerald); }
+
+    /* Drag Overlay */
+    .drop-overlay {
+      position: fixed;
+      inset: 14px;
+      border-radius: 16px;
+      border: 2px dashed var(--accent);
+      background: var(--accent-tint);
+      backdrop-filter: blur(4px);
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transform: scale(0.98);
+      transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.18s;
+    }
+    .drop-overlay.active {
+      opacity: 1;
+      visibility: visible;
+      transform: scale(1);
+    }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.85);
+      backdrop-filter: blur(5px);
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      cursor: zoom-out;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.2s ease, visibility 0.2s;
+    }
+    .lightbox.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+    .lightbox img {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 12px;
+      object-fit: contain;
+      transform: scale(0.94);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .lightbox.open img { transform: scale(1); }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body data-theme="dark">
+  <div class="page">
+    <header class="topbar">
+      <div class="title-group">
+        <h1 data-i18n="wd_title">线传</h1>
+        <button class="usb-dot-btn" id="usb-pill" type="button" title="">
+          <span class="usb-dot"></span>
+        </button>
+        <span class="help-q" tabindex="0" data-i18n-tip="tip_wiredrop">?</span>
+      </div>
+
+      <div class="actions">
+        <button class="icon-btn" id="btn-qr" type="button" data-i18n-title="wd_scan_qr" title="扫码">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg>
+        </button>
+        <button class="icon-btn accent" id="btn-add-img" type="button" data-i18n-title="wd_add_image" title="添加图片">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-copy" type="button" data-i18n-title="wd_copy_text" title="复制">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+        <button class="icon-btn danger" id="btn-clear" type="button" data-i18n-title="wd_clear_text" title="清空">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+        </button>
+        <input type="file" id="img-input" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+      </div>
+    </header>
+
+    <div class="qr-popover" id="qr-popover">
+      <div class="qr-frame" id="qr-frame"></div>
+      <div class="qr-foot">
+        <span class="qr-tip" data-i18n="wd_qr_tip">手机扫码传文传图</span>
+        <div class="qr-icons">
+          <button class="icon-btn" id="btn-copy-url" type="button" data-i18n-title="wd_copy_url" title="复制链接">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          </button>
+          <button class="icon-btn" id="btn-rotate-token" type="button" data-i18n-title="wd_rotate_token" title="刷新二维码">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <section class="canvas-wrap">
+      <textarea id="pad-text" spellcheck="false" data-i18n-placeholder="wd_placeholder" placeholder="写点什么…"></textarea>
+    </section>
+
+    <section class="images-strip" id="images-strip"></section>
+  </div>
+
+  <div class="drop-overlay" id="drop-overlay" data-i18n="wd_drop_overlay">松开添加图片</div>
+  <div class="lightbox" id="lightbox"><img id="lightbox-img" alt=""></div>
+
+  <script src="i18n.js"></script>
+  <script>
+    const i18n = window.APB_I18N;
+    let state = { text: '', images: [], port: 7895, url: '', qrSvg: '', reverseActive: false };
+    let pendingTextOut = '';
+    const pendingUploads = new Map();
+    const imageCache = new Map();
+    const requestedImages = new Set();
+    let renderedImageIds = new Set();
+    let hasRenderedOnce = false;
+    let uploadCounter = 0;
+    let saveTimer = null;
+    let lastLocalInputAt = 0;
+
+    const $text = document.getElementById('pad-text');
+    const $strip = document.getElementById('images-strip');
+    const $usbPill = document.getElementById('usb-pill');
+    const $qrPopover = document.getElementById('qr-popover');
+    const $btnQr = document.getElementById('btn-qr');
+
+    const SVG_COPY = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+    const SVG_CHECK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+    const SVG_MINI_COPY = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+    const SVG_MINI_SAVE = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+    const SVG_MINI_DEL = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+    const SVG_LINK = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+
+    function flashCopied(btn, restoreSvg) {
+      btn.classList.add('copied');
+      btn.innerHTML = SVG_CHECK;
+      setTimeout(() => {
+        btn.classList.remove('copied');
+        btn.innerHTML = restoreSvg;
+      }, 1100);
+    }
+
+    window.setTheme = function (theme) {
+      document.body.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
+    };
+
+    window.setLanguage = function (lang) {
+      i18n.setLang(lang);
+      i18n.applyDom(document);
+      document.title = i18n.t('wd_title');
+      renderChrome();
+      renderImages();
+    };
+
+    window.__consumeWireDropText = function () {
+      return pendingTextOut;
+    };
+
+    window.__consumeWireDropUpload = function (uid) {
+      const payload = pendingUploads.get(uid) || null;
+      pendingUploads.delete(uid);
+      return payload;
+    };
+
+    window.setImageData = function (id, dataUrl) {
+      if (!dataUrl) return;
+      imageCache.set(id, dataUrl);
+      const imgEl = document.querySelector(`img[data-img-id="${id}"]`);
+      if (imgEl) imgEl.src = dataUrl;
+    };
+
+    window.updateWireDrop = function (next) {
+      if (!next) return;
+      state = next;
+      if (next.language && next.language !== i18n.getLang()) {
+        i18n.setLang(next.language);
+        i18n.applyDom(document);
+      }
+      const typingRecently = Date.now() - lastLocalInputAt < 900 && document.activeElement === $text;
+      if (!typingRecently && typeof next.text === 'string' && $text.value !== next.text) {
+        $text.value = next.text;
+      }
+      renderChrome();
+      renderImages();
+    };
+
+    function renderChrome() {
+      const syncing = $usbPill.classList.contains('is-syncing');
+      if (state.reverseActive) {
+        $usbPill.className = 'usb-dot-btn is-live' + (syncing ? ' is-syncing' : '');
+        $usbPill.title = i18n.t('wd_reverse_on');
+      } else {
+        $usbPill.className = 'usb-dot-btn is-warn' + (syncing ? ' is-syncing' : '');
+        $usbPill.title = i18n.t('wd_reverse_off');
+      }
+      const qrFrame = document.getElementById('qr-frame');
+      if (state.qrSvg && qrFrame.dataset.url !== state.url) {
+        qrFrame.dataset.url = state.url || '';
+        qrFrame.innerHTML = state.qrSvg;
+      }
+    }
+
+    function renderImages() {
+      const list = Array.isArray(state.images) ? state.images : [];
+      const activeIds = new Set(list.map((i) => i.id));
+      for (const cachedId of [...imageCache.keys()]) {
+        if (!activeIds.has(cachedId)) {
+          imageCache.delete(cachedId);
+          requestedImages.delete(cachedId);
+        }
+      }
+      $strip.classList.toggle('has-items', list.length > 0);
+      $strip.innerHTML = '';
+
+      for (const item of list) {
+        const card = document.createElement('div');
+        const isNew = hasRenderedOnce && !renderedImageIds.has(item.id);
+        card.className = 'img-card' + (isNew ? ' is-entering' : '');
+
+        const imgEl = document.createElement('img');
+        imgEl.alt = item.name || 'image';
+        imgEl.dataset.imgId = item.id;
+        if (imageCache.has(item.id)) {
+          imgEl.src = imageCache.get(item.id);
+        } else if (!requestedImages.has(item.id)) {
+          requestedImages.add(item.id);
+          console.log('__WIREDROP_GET_IMAGE__:' + item.id);
+        }
+        imgEl.onclick = () => {
+          const src = imageCache.get(item.id);
+          if (!src) return;
+          document.getElementById('lightbox-img').src = src;
+          document.getElementById('lightbox').classList.add('open');
+        };
+
+        const overlay = document.createElement('div');
+        overlay.className = 'img-overlay';
+
+        const mkBtn = (titleKey, cls, svg, onClick) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'mini-icon-btn' + (cls ? ' ' + cls : '');
+          b.title = i18n.t(titleKey);
+          b.innerHTML = svg;
+          b.onclick = (e) => {
+            e.stopPropagation();
+            onClick(b);
+          };
+          return b;
+        };
+
+        overlay.append(
+          mkBtn('wd_copy_img', '', SVG_MINI_COPY, (b) => {
+            flashCopied(b, SVG_MINI_COPY);
+            console.log('__WIREDROP_COPY_IMAGE__:' + item.id);
+          }),
+          mkBtn('wd_save_img', '', SVG_MINI_SAVE, (b) => {
+            const rect = b.getBoundingClientRect();
+            console.log('__WIREDROP_SAVE_IMAGE__:' + JSON.stringify({
+              id: item.id,
+              x: Math.round(rect.left + rect.width / 2),
+              y: Math.round(rect.top + rect.height / 2)
+            }));
+          }),
+          mkBtn('wd_del_img', 'del', SVG_MINI_DEL, () => {
+            card.classList.add('is-removing');
+            setTimeout(() => console.log('__WIREDROP_DELETE_IMAGE__:' + item.id), 170);
+          })
+        );
+
+        card.append(imgEl, overlay);
+        $strip.appendChild(card);
+      }
+      renderedImageIds = activeIds;
+      hasRenderedOnce = true;
+    }
+
+    function sendImageFiles(files) {
+      for (const file of files) {
+        if (!file || !String(file.type || '').startsWith('image/')) continue;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const uid = 'up_' + (++uploadCounter);
+          pendingUploads.set(uid, {
+            name: file.name || 'paste.png',
+            mime: file.type || 'image/png',
+            dataBase64: String(reader.result || '')
+          });
+          console.log('__WIREDROP_UPLOAD__:' + uid);
+        };
+        reader.readAsDataURL(file);
+      }
+    }
+
+    $text.addEventListener('input', () => {
+      lastLocalInputAt = Date.now();
+      $usbPill.classList.add('is-syncing');
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        pendingTextOut = $text.value;
+        console.log('__WIREDROP_TEXT_READY__');
+        $usbPill.classList.remove('is-syncing');
+      }, 320);
+    });
+
+    document.addEventListener('paste', (e) => {
+      const items = Array.from((e.clipboardData && e.clipboardData.items) || []);
+      const imgFiles = items
+        .filter((it) => it.kind === 'file' && it.type.startsWith('image/'))
+        .map((it) => it.getAsFile())
+        .filter(Boolean);
+      if (imgFiles.length > 0) {
+        e.preventDefault();
+        sendImageFiles(imgFiles);
+      }
+    });
+
+    const $dropOverlay = document.getElementById('drop-overlay');
+    let dragDepth = 0;
+    document.addEventListener('dragenter', (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+        dragDepth++;
+        $dropOverlay.classList.add('active');
+      }
+    });
+    document.addEventListener('dragleave', () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) $dropOverlay.classList.remove('active');
+    });
+    document.addEventListener('dragover', (e) => e.preventDefault());
+    document.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragDepth = 0;
+      $dropOverlay.classList.remove('active');
+      const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+      if (files.length) sendImageFiles(files);
+    });
+
+    document.getElementById('btn-add-img').onclick = () => document.getElementById('img-input').click();
+    document.getElementById('img-input').addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      if (files.length) sendImageFiles(files);
+    });
+
+    document.getElementById('btn-copy').onclick = () => {
+      pendingTextOut = $text.value;
+      navigator.clipboard?.writeText($text.value).catch(() => {});
+      flashCopied(document.getElementById('btn-copy'), SVG_COPY);
+    };
+
+    document.getElementById('btn-clear').onclick = () => {
+      $text.value = '';
+      console.log('__WIREDROP_CLEAR__');
+    };
+
+    $btnQr.onclick = (e) => {
+      e.stopPropagation();
+      const open = $qrPopover.classList.toggle('open');
+      $btnQr.classList.toggle('active', open);
+    };
+    document.addEventListener('click', (e) => {
+      if ($qrPopover.classList.contains('open') && !$qrPopover.contains(e.target) && !$btnQr.contains(e.target)) {
+        $qrPopover.classList.remove('open');
+        $btnQr.classList.remove('active');
+      }
+    });
+
+    document.getElementById('btn-copy-url').onclick = () => {
+      if (state.url) navigator.clipboard?.writeText(state.url).catch(() => {});
+      flashCopied(document.getElementById('btn-copy-url'), SVG_LINK);
+      console.log('__WIREDROP_COPY_URL__');
+    };
+    document.getElementById('btn-rotate-token').onclick = () => {
+      const btn = document.getElementById('btn-rotate-token');
+      btn.classList.remove('spin');
+      void btn.offsetWidth;
+      btn.classList.add('spin');
+      console.log('__WIREDROP_ROTATE_TOKEN__');
+    };
+    $usbPill.onclick = () => console.log('__WIREDROP_SYNC_REVERSE__');
+    document.getElementById('lightbox').onclick = () => document.getElementById('lightbox').classList.remove('open');
+
+    i18n.applyDom(document);
+    console.log('__WIREDROP_INIT__');
+  </script>
+</body>
+</html>

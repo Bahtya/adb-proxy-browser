@@ -39,15 +39,23 @@
 <body data-theme="dark">
   <div class="page">
     <div class="head">
-      <h1>Statistics</h1>
-      <button class="btn-reset" id="btn-reset" type="button">Reset</button>
+      <h1 data-i18n="stats_title">流量统计</h1>
+      <button class="btn-reset" id="btn-reset" type="button" data-i18n="stats_reset">重置计数</button>
     </div>
     <div class="kpis" id="kpis"></div>
     <div class="card" id="hosts"></div>
   </div>
+  <script src="i18n.js"></script>
   <script>
+    const i18n = window.APB_I18N;
     window.__stats = null;
     window.setTheme = (t) => document.body.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+    window.setLanguage = (lang) => {
+      i18n.setLang(lang);
+      i18n.applyDom(document);
+      document.title = i18n.t('stats_title');
+      render();
+    };
     window.setStats = (d) => { window.__stats = d; render(); };
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
     function fmtBytes(n) {
@@ -63,17 +71,17 @@
       const probes = (d.tunnel && d.tunnel.probeHistory) || [];
       const last = probes[probes.length - 1];
       const items = [
-        ['Traffic', fmtBytes((t.bytesDown || 0) + (t.bytesUp || 0)), '↓ ' + fmtBytes(t.bytesDown) + ' · ↑ ' + fmtBytes(t.bytesUp)],
-        ['Requests', t.requests || 0, (t.cacheHits || 0) + ' cached'],
-        ['Errors', t.errors || 0, t.requests ? ((t.errors / t.requests) * 100).toFixed(1) + '%' : '0%'],
-        ['Latency', last ? last.ms + ' ms' : '—', d.tunnel && d.tunnel.connected ? 'Online' : 'Offline']
+        [i18n.t('cockpit_traffic'), fmtBytes((t.bytesDown || 0) + (t.bytesUp || 0)), '↓ ' + fmtBytes(t.bytesDown) + ' · ↑ ' + fmtBytes(t.bytesUp)],
+        [i18n.t('cockpit_requests'), t.requests || 0, (t.cacheHits || 0) + ' ' + i18n.t('stats_cached')],
+        [i18n.t('stats_errors'), t.errors || 0, t.requests ? ((t.errors / t.requests) * 100).toFixed(1) + '%' : '0%'],
+        [i18n.t('cockpit_latency'), last ? last.ms + ' ms' : '—', d.tunnel && d.tunnel.connected ? i18n.t('stats_online') : i18n.t('stats_offline')]
       ];
       document.getElementById('kpis').innerHTML = items.map(([l, v, s]) =>
         `<div class="card"><div class="label">${esc(l)}</div><div class="val mono">${esc(v)}</div><div class="sub mono">${esc(s)}</div></div>`
       ).join('');
       const hosts = t.hosts || [];
       const el = document.getElementById('hosts');
-      if (!hosts.length) { el.innerHTML = '<div class="empty">No traffic yet</div>'; return; }
+      if (!hosts.length) { el.innerHTML = `<div class="empty">${esc(i18n.t('cockpit_no_traffic'))}</div>`; return; }
       const max = Math.max(1, ...hosts.map((h) => h.bytes || 0));
       el.innerHTML = hosts.map((h) =>
         `<div class="host-row"><span class="mono" style="width:160px;overflow:hidden;text-overflow:ellipsis">${esc(h.host)}</span>` +
@@ -82,6 +90,7 @@
       ).join('');
     }
     document.getElementById('btn-reset').onclick = () => console.log('__STATS_RESET__');
+    i18n.applyDom(document);
     render();
   </script>
 </body>

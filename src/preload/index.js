@@ -60,11 +60,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onTerminalData: (callback) => ipcRenderer.on('terminal:data', (event, data) => callback(data)),
   onTerminalClose: (callback) => ipcRenderer.on('terminal:close', (event, data) => callback(data)),
 
-  // Statistics panel and clipboard sync state
+  // Statistics panel
   getStats: () => ipcRenderer.invoke('stats:get'),
   resetStats: () => ipcRenderer.invoke('stats:reset'),
-  getClipboardStatus: () => ipcRenderer.invoke('clipboard:getStatus'),
-  onClipboardStatus: (callback) => ipcRenderer.on('clipboard:status', (event, status) => callback(status)),
+
+  // WireDrop (USB-reverse shared whiteboard: text + images)
+  wireDropGetState: () => ipcRenderer.invoke('wiredrop:getState'),
+  wireDropSetText: (text) => ipcRenderer.invoke('wiredrop:setText', text),
+  wireDropAddImage: (payload) => ipcRenderer.invoke('wiredrop:addImage', payload),
+  wireDropGetImageData: (id) => ipcRenderer.invoke('wiredrop:getImageData', id),
+  wireDropDeleteImage: (id) => ipcRenderer.invoke('wiredrop:deleteImage', id),
+  wireDropCopyImage: (id) => ipcRenderer.invoke('wiredrop:copyImage', id),
+  wireDropSaveImage: (id) => ipcRenderer.invoke('wiredrop:saveImage', id),
+  wireDropClear: (opts) => ipcRenderer.invoke('wiredrop:clear', opts),
+  wireDropRotateToken: () => ipcRenderer.invoke('wiredrop:rotateToken'),
+  wireDropSyncReverse: () => ipcRenderer.invoke('wiredrop:syncReverse'),
+  onWireDropUpdated: (callback) => ipcRenderer.on('wiredrop:updated', (event, data) => callback(data)),
 
   // Log
   getLogPath: () => ipcRenderer.invoke('log:getPath'),

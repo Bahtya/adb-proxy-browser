@@ -386,6 +386,32 @@ class AdbSocketClient {
     });
   }
 
+  async reverseForward(serial, remoteEndpoint, localEndpoint, timeoutMs = 5000) {
+    validateAdbArgs(['-s', serial, 'reverse']);
+    return this._withSocket(timeoutMs, async (socket, reader) => {
+      await this._send(socket, `host:transport:${serial}`);
+      await reader.readStatus();
+      await this._send(socket, `reverse:forward:${remoteEndpoint};${localEndpoint}`);
+      await reader.readStatus();
+      const rest = await reader.readAll();
+      this._checkTrailingFailure(rest);
+      return true;
+    });
+  }
+
+  async killReverse(serial, remoteEndpoint, timeoutMs = 5000) {
+    validateAdbArgs(['-s', serial, 'reverse']);
+    return this._withSocket(timeoutMs, async (socket, reader) => {
+      await this._send(socket, `host:transport:${serial}`);
+      await reader.readStatus();
+      await this._send(socket, `reverse:killforward:${remoteEndpoint}`);
+      await reader.readStatus();
+      const rest = await reader.readAll();
+      this._checkTrailingFailure(rest);
+      return true;
+    });
+  }
+
   async execShell(serial, command, timeoutMs = 5000) {
     validateAdbArgs(['-s', serial, 'shell']);
     const trimmed = String(command || '').trim();

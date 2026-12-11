@@ -149,8 +149,9 @@
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
-      transition: opacity 0.15s;
+      transition: opacity 0.15s, transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
+    .btn-power:active:not(:disabled) { transform: scale(0.93); }
     .btn-power:disabled { opacity: 0.6; cursor: default; }
     .btn-power.is-on {
       background: var(--emerald-tint);
@@ -163,20 +164,22 @@
       color: var(--amber);
     }
     .btn-help {
-      width: 36px;
-      height: 36px;
+      width: 34px;
+      height: 34px;
       border-radius: 50%;
       border: none;
       background: var(--elevated);
       color: var(--text-2);
-      font-size: 13px;
-      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       cursor: pointer;
+      transition: background 0.15s, color 0.15s, transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
     .btn-help:hover { background: var(--hover); color: var(--text); }
+    .btn-help:active { transform: scale(0.9); }
 
     .help-popover {
-      display: none;
       position: absolute;
       top: 72px;
       right: 20px;
@@ -188,9 +191,87 @@
       border: 1px solid var(--border-strong);
       box-shadow: 0 14px 36px rgba(0, 0, 0, 0.3);
       font-size: 12px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translateY(-6px) scale(0.96);
+      transform-origin: top right;
+      transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.18s;
     }
-    .help-popover.visible { display: block; }
+    .help-popover.visible { opacity: 1; visibility: visible; pointer-events: auto; transform: translateY(0) scale(1); }
     .help-popover ol { padding-left: 16px; margin-top: 6px; color: var(--text-2); line-height: 1.7; }
+
+    /* Subtle ? Hover Tooltip */
+    .name-with-help { display: inline-flex; align-items: center; gap: 5px; }
+    .help-q {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      border: 1px solid var(--border-strong);
+      background: var(--elevated);
+      color: var(--text-3);
+      font-size: 9.5px;
+      font-weight: 700;
+      cursor: help;
+      opacity: 0.72;
+      flex-shrink: 0;
+      transition: opacity 0.15s, color 0.15s, border-color 0.15s, transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+      outline: none;
+    }
+    .help-q:hover,
+    .help-q:focus-visible {
+      opacity: 1;
+      color: var(--accent);
+      border-color: var(--accent);
+      transform: scale(1.1);
+    }
+    .help-q::after {
+      content: attr(data-tip);
+      position: absolute;
+      left: 50%;
+      bottom: calc(100% + 8px);
+      transform: translateX(-50%) translateY(4px) scale(0.96);
+      width: max-content;
+      max-width: 230px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 400;
+      line-height: 1.5;
+      white-space: normal;
+      text-align: left;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 60;
+      transition: opacity 0.16s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .help-q:hover::after,
+    .help-q:focus-visible::after {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0) scale(1);
+    }
+    .help-q-down::after {
+      bottom: auto;
+      top: calc(100% + 8px);
+      right: 0;
+      left: auto;
+      transform: translateY(-4px) scale(0.96);
+    }
+    .help-q-down:hover::after,
+    .help-q-down:focus-visible::after {
+      transform: translateY(0) scale(1);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
 
     /* Telemetry Grid */
     .mid-grid {
@@ -257,9 +338,10 @@
       cursor: pointer;
       text-align: left;
       color: var(--text);
-      transition: background 0.15s;
+      transition: background 0.15s, transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
-    .comp-tile:hover { background: var(--elevated); }
+    .comp-tile:hover { background: var(--elevated); transform: translateY(-1px); }
+    .comp-tile:active { transform: scale(0.96); }
     .comp-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .comp-icon {
       width: 32px;
@@ -370,16 +452,19 @@
       </div>
 
       <div class="hero-actions">
-        <button class="btn-power" id="btn-connect" type="button">Connect</button>
-        <button class="btn-help" id="btn-help" type="button" title="Quick Setup">?</button>
+        <button class="btn-power" id="btn-connect" type="button" data-i18n="cockpit_connect">连接</button>
+        <span class="help-q help-q-down" tabindex="0" data-i18n-tip="tip_cockpit_topo">?</span>
+        <button class="btn-help" id="btn-help" type="button" data-i18n-title="cockpit_setup_title" title="快速上手">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        </button>
       </div>
 
       <div class="help-popover" id="help-popover">
-        <strong>Quick Setup</strong>
+        <strong data-i18n="cockpit_setup_title">快速上手</strong>
         <ol>
-          <li>Enable USB Debugging</li>
-          <li>Enable Allow LAN in Clash</li>
-          <li>Click Connect</li>
+          <li data-i18n="cockpit_step1">手机开启 USB 调试</li>
+          <li data-i18n="cockpit_step2">手机代理应用开启端口 (如 :7890)</li>
+          <li data-i18n="cockpit_step3">点击连接即可上网</li>
         </ol>
       </div>
     </div>
@@ -389,7 +474,7 @@
       <div class="card wave-card">
         <div class="wave-head">
           <div>
-            <span class="wave-title">Throughput</span>
+            <span class="wave-title" data-i18n="cockpit_throughput">速率</span>
             <span class="wave-readout mono" id="wave-readout">↓ 0 B · ↑ 0 B</span>
           </div>
           <button class="btn-icon" id="btn-reset-stats" type="button" title="Reset counters">
@@ -402,21 +487,21 @@
       <div class="kpi-col">
         <div class="kpi-tile">
           <div>
-            <div class="kpi-label">Traffic</div>
+            <div class="kpi-label" data-i18n="cockpit_traffic">流量</div>
             <div class="kpi-value mono" id="kpi-traffic">0 B</div>
           </div>
           <span class="kpi-sub mono" id="kpi-traffic-sub">↓ 0 · ↑ 0</span>
         </div>
         <div class="kpi-tile">
           <div>
-            <div class="kpi-label">Latency</div>
+            <div class="kpi-label" data-i18n="cockpit_latency">延迟</div>
             <div class="kpi-value mono" id="kpi-latency">—</div>
           </div>
           <svg viewBox="0 0 80 28" width="76" height="26" id="latency-spark"></svg>
         </div>
         <div class="kpi-tile">
           <div>
-            <div class="kpi-label">Requests</div>
+            <div class="kpi-label" data-i18n="cockpit_requests">请求</div>
             <div class="kpi-value mono" id="kpi-requests">0</div>
           </div>
           <span class="kpi-sub mono" id="kpi-ok">100% OK</span>
@@ -427,12 +512,12 @@
     <!-- Bottom Grid: Companion Toggles + Top Domains -->
     <div class="bot-grid">
       <div class="comp-grid">
-        <button class="comp-tile" id="tile-clip" type="button">
+        <button class="comp-tile" id="tile-wiredrop" type="button">
           <div class="comp-left">
-            <div class="comp-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg></div>
+            <div class="comp-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h5M8 17h3"/></svg></div>
             <div>
-              <div class="comp-name">Clipboard</div>
-              <div class="comp-sub mono" id="tile-clip-sub">Off</div>
+              <div class="comp-name" data-i18n="cockpit_wiredrop">线传</div>
+              <div class="comp-sub mono" id="tile-wiredrop-sub">打开</div>
             </div>
           </div>
           <span class="comp-dot"></span>
@@ -442,7 +527,10 @@
           <div class="comp-left">
             <div class="comp-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg></div>
             <div>
-              <div class="comp-name">SOCKS5</div>
+              <div class="comp-name name-with-help">
+                <span data-i18n="cockpit_socks5">SOCKS5</span>
+                <span class="help-q" tabindex="0" data-i18n-tip="tip_dual_socks">?</span>
+              </div>
               <div class="comp-sub mono" id="tile-socks-sub">Off</div>
             </div>
           </div>
@@ -453,7 +541,10 @@
           <div class="comp-left">
             <div class="comp-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a4 4 0 0 1 4 4v2h2a4 4 0 0 1 0 8h-2v2a4 4 0 0 1-8 0v-2H6a4 4 0 0 1 0-8h2V6a4 4 0 0 1 4-4z"/></svg></div>
             <div>
-              <div class="comp-name">AI MCP</div>
+              <div class="comp-name name-with-help">
+                <span data-i18n="cockpit_mcp">AI MCP</span>
+                <span class="help-q" tabindex="0" data-i18n-tip="tip_mcp">?</span>
+              </div>
               <div class="comp-sub mono" id="tile-mcp-sub">Off</div>
             </div>
           </div>
@@ -464,8 +555,11 @@
           <div class="comp-left">
             <div class="comp-icon" style="color: var(--accent)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></div>
             <div>
-              <div class="comp-name">Shell Env</div>
-              <div class="comp-sub mono">Copy Proxy</div>
+              <div class="comp-name name-with-help">
+                <span data-i18n="cockpit_shell_env">终端代理</span>
+                <span class="help-q" tabindex="0" data-i18n-tip="tip_proxy_env">?</span>
+              </div>
+              <div class="comp-sub mono" data-i18n="cockpit_copy_proxy">复制代理</div>
             </div>
           </div>
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="var(--text-3)" stroke-width="2"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
@@ -473,39 +567,49 @@
       </div>
 
       <div class="card hosts-card">
-        <div class="hosts-title">Top Domains</div>
-        <div id="hosts-list"><div class="empty-txt">No traffic yet</div></div>
+        <div class="hosts-title" data-i18n="cockpit_top_domains">常访网站</div>
+        <div id="hosts-list"><div class="empty-txt" data-i18n="cockpit_no_traffic">暂无流量数据</div></div>
       </div>
     </div>
 
     <!-- Compact Inline Port Strip -->
     <div class="port-strip">
       <div class="port-fields">
-        <label class="port-field">Local <input class="mono" type="number" id="proxy-port" value="7890" min="1" max="65535"></label>
-        <label class="port-field">Phone <input class="mono" type="number" id="remote-port" value="7890" min="1" max="65535"></label>
+        <label class="port-field"><span data-i18n="cockpit_local">本机</span> <input class="mono" type="number" id="proxy-port" value="7890" min="1" max="65535"></label>
+        <label class="port-field"><span data-i18n="cockpit_phone">手机</span> <input class="mono" type="number" id="remote-port" value="7890" min="1" max="65535"></label>
         <div class="seg-group" id="proto-seg">
           <button class="seg-btn active" type="button" data-proto="http">HTTP</button>
           <button class="seg-btn" type="button" data-proto="socks5">SOCKS5</button>
         </div>
       </div>
-      <button class="btn-apply" id="btn-apply-config" type="button">Apply</button>
+      <button class="btn-apply" id="btn-apply-config" type="button" data-i18n="cockpit_apply">应用</button>
     </div>
 
     <!-- Which adb the app uses and what it sees: read off a screenshot when no device shows -->
     <details class="diag" id="diag">
-      <summary>ADB diagnostics</summary>
-      <button class="btn-ghost" id="btn-diag" type="button">Run diagnostics</button>
-      <pre id="diag-out">Not run yet.</pre>
+      <summary data-i18n="cockpit_diag">ADB 诊断</summary>
+      <button class="btn-ghost" id="btn-diag" type="button" data-i18n="cockpit_run_diag">运行诊断</button>
+      <pre id="diag-out" data-i18n="cockpit_diag_idle">尚未运行诊断。</pre>
     </details>
   </div>
 
+  <script src="i18n.js"></script>
   <script>
+    const i18n = window.APB_I18N;
     window.__status = null;
     window.__stats = null;
     let currentProto = 'http';
 
     window.setTheme = function (theme) {
       document.body.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
+    };
+
+    window.setLanguage = function (lang) {
+      i18n.setLang(lang);
+      i18n.applyDom(document);
+      document.title = i18n.t('ntp_network');
+      if (window.__status) window.updateStatus(window.__status);
+      if (window.__stats) window.setStats(window.__stats);
     };
 
     function esc(t) {
@@ -597,7 +701,7 @@
 
       // Topology
       document.getElementById('topo-pc').textContent = '127.0.0.1:' + (cfg.localPort || 7890);
-      document.getElementById('topo-phone').textContent = device ? device.id : 'No Device';
+      document.getElementById('topo-phone').textContent = device ? device.id : i18n.t('no_device');
       const phoneIcon = document.getElementById('topo-phone-icon');
       const f1 = document.getElementById('flow-1');
       const f2 = document.getElementById('flow-2');
@@ -613,24 +717,24 @@
         phoneIcon.classList.add(proxyDown ? 'is-warn' : 'is-on');
         f1.style.opacity = '1';
         f2.style.opacity = proxyDown ? '0.2' : '1';
-        pingEl.textContent = proxyDown ? 'Proxy Down' : (typeof data.latencyMs === 'number' ? data.latencyMs + ' ms' : 'Online');
+        pingEl.textContent = proxyDown ? i18n.t('proxy_down') : (typeof data.latencyMs === 'number' ? data.latencyMs + ' ms' : i18n.t('cockpit_online'));
         pingEl.style.color = proxyDown ? 'var(--amber)' : 'var(--emerald)';
         btn.classList.add(proxyDown ? 'is-warn' : 'is-on');
-        btn.textContent = proxyDown ? 'Proxy Down · Disconnect' : 'Connected';
+        btn.textContent = proxyDown ? i18n.t('cockpit_proxy_down') : i18n.t('cockpit_connected');
       } else if (data.autoConnecting) {
         phoneIcon.classList.add('is-warn');
         f1.style.opacity = '0.5';
         f2.style.opacity = '0.2';
-        pingEl.textContent = 'Connecting...';
+        pingEl.textContent = i18n.t('cockpit_connecting');
         pingEl.style.color = 'var(--amber)';
-        btn.textContent = 'Connecting...';
+        btn.textContent = i18n.t('cockpit_connecting');
         btn.disabled = true;
       } else {
         f1.style.opacity = '0.15';
         f2.style.opacity = '0.15';
-        pingEl.textContent = 'Locked';
+        pingEl.textContent = i18n.t('cockpit_locked');
         pingEl.style.color = 'var(--text-3)';
-        btn.textContent = 'Connect';
+        btn.textContent = i18n.t('cockpit_connect');
       }
 
       // Port fields
@@ -644,21 +748,24 @@
       });
 
       // Companions
-      const clipTile = document.getElementById('tile-clip');
-      const clipOn = !!cfg.clipboardSync;
-      clipTile.className = 'comp-tile' + (clipOn ? ' is-on' : '');
-      document.getElementById('tile-clip-sub').textContent = clipOn ? 'Synced' : 'Off';
+      const wdTile = document.getElementById('tile-wiredrop');
+      const wd = data.wireDrop || {};
+      const wdOn = !!wd.reverseActive;
+      wdTile.className = 'comp-tile' + (wdOn ? ' is-on' : '');
+      document.getElementById('tile-wiredrop-sub').textContent = wdOn
+        ? `USB :${wd.port || cfg.wireDropPort || 7895}`
+        : i18n.t('cockpit_wiredrop_open');
 
       const socksTile = document.getElementById('tile-socks');
       const socksOn = !!(cfg.socksPort && cfg.socksPort > 0);
       socksTile.className = 'comp-tile' + (socksOn ? ' is-cyan' : '');
-      document.getElementById('tile-socks-sub').textContent = socksOn ? ':' + ((cfg.localPort || 7890) + 1) : 'Off';
+      document.getElementById('tile-socks-sub').textContent = socksOn ? ':' + ((cfg.localPort || 7890) + 1) : i18n.t('cockpit_off');
 
       const mcpTile = document.getElementById('tile-mcp');
       const mcp = data.mcp || {};
       const mcpOn = !!(cfg.mcpEnabled || mcp.listening);
       mcpTile.className = 'comp-tile' + (mcpOn ? ' is-on' : '');
-      document.getElementById('tile-mcp-sub').textContent = mcpOn ? ':' + (cfg.mcpPort || 8787) : 'Off';
+      document.getElementById('tile-mcp-sub').textContent = mcpOn ? ':' + (cfg.mcpPort || 8787) : i18n.t('cockpit_off');
     };
 
     window.setStats = function (d) {
@@ -682,7 +789,7 @@
       const hostsEl = document.getElementById('hosts-list');
       const hosts = (t.hosts || []).slice(0, 4);
       if (!hosts.length) {
-        hostsEl.innerHTML = '<div class="empty-txt">No traffic yet</div>';
+        hostsEl.innerHTML = `<div class="empty-txt">${esc(i18n.t('cockpit_no_traffic'))}</div>`;
       } else {
         const maxB = Math.max(1, ...hosts.map((h) => h.bytes || 0));
         hostsEl.innerHTML = hosts.map((h) =>
@@ -701,10 +808,14 @@
     document.getElementById('btn-adb-help').onclick = () => console.log('__ADB_HELP__');
     document.getElementById('btn-reset-stats').onclick = () => console.log('__STATS_RESET__');
 
-    document.getElementById('tile-clip').onclick = () => console.log('__TOGGLE_CLIPBOARD__');
+    document.getElementById('tile-wiredrop').onclick = () => console.log('__OPEN_WIREDROP__');
     document.getElementById('tile-socks').onclick = () => console.log('__TOGGLE_SOCKS5__');
     document.getElementById('tile-mcp').onclick = () => console.log('__TOGGLE_MCP__');
     document.getElementById('tile-env').onclick = () => console.log('__COPY_ENV__');
+    document.querySelectorAll('.help-q').forEach((q) => {
+      q.addEventListener('click', (e) => e.stopPropagation());
+    });
+    i18n.applyDom(document);
 
     document.querySelectorAll('#proto-seg .seg-btn').forEach((b) => {
       b.onclick = () => {

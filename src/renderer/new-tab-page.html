@@ -167,9 +167,10 @@
       font-size: 11px;
       font-weight: 500;
       cursor: pointer;
-      transition: transform 0.15s, background 0.15s;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.15s;
     }
-    .bookmark:hover { transform: translateY(-2px); background: var(--elevated); }
+    .bookmark:hover { transform: translateY(-3px); background: var(--elevated); }
+    .bookmark:active { transform: scale(0.94); }
     .bookmark-icon {
       width: 34px;
       height: 34px;
@@ -235,13 +236,14 @@
       font-size: 12px;
       font-weight: 500;
       cursor: pointer;
-      transition: background 0.15s, color 0.15s;
+      transition: background 0.15s, color 0.15s, transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
-    .action-pill:hover { background: var(--hover); color: var(--text); }
+    .action-pill:hover { background: var(--hover); color: var(--text); transform: translateY(-1px); }
+    .action-pill:active { transform: scale(0.94); }
     .action-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--emerald); }
 
     .modal-overlay {
-      display: none;
+      display: flex;
       position: fixed;
       inset: 0;
       background: rgba(0, 0, 0, 0.55);
@@ -249,8 +251,12 @@
       align-items: center;
       justify-content: center;
       z-index: 100;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.18s ease, visibility 0.18s;
     }
-    .modal-overlay.active { display: flex; }
+    .modal-overlay.active { opacity: 1; visibility: visible; pointer-events: auto; }
     .modal {
       width: 310px;
       padding: 20px;
@@ -260,6 +266,12 @@
       display: flex;
       flex-direction: column;
       gap: 10px;
+      transform: translateY(10px) scale(0.95);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .modal-overlay.active .modal { transform: translateY(0) scale(1); }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
     .modal h3 { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
     .modal input {
@@ -292,19 +304,19 @@
       </div>
       <button class="status-chip" id="status-chip" type="button">
         <span class="status-dot"></span>
-        <span id="status-text">Disconnected</span>
+        <span id="status-text" data-i18n="no_device">未连接</span>
       </button>
     </div>
 
     <form class="spotlight" id="search-form">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--text-3)" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-      <input type="text" id="search-input" placeholder="Search or enter URL..." autocomplete="off">
+      <input type="text" id="search-input" data-i18n-placeholder="ntp_search_ph" placeholder="输入网址或搜索内容..." autocomplete="off">
       <span class="kbd">Ctrl+L</span>
     </form>
 
     <div class="dial-wrap">
       <div class="dial-head">
-        <button class="btn-edit" id="btn-edit-mode" type="button">Edit</button>
+        <button class="btn-edit" id="btn-edit-mode" type="button" data-i18n="ntp_edit">编辑</button>
       </div>
       <div class="bookmarks" id="bookmark-grid"></div>
     </div>
@@ -312,41 +324,57 @@
     <div class="actions">
       <button class="action-pill" id="act-network" type="button">
         <span class="action-dot"></span>
-        <span>Network Cockpit</span>
+        <span data-i18n="ntp_network">连接</span>
+      </button>
+      <button class="action-pill" id="act-wiredrop" type="button">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h5M8 17h3"/></svg>
+        <span data-i18n="ntp_wiredrop">线传</span>
       </button>
       <button class="action-pill" id="act-terminal" type="button">
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-        <span>Open Shell</span>
+        <span data-i18n="ntp_shell">终端</span>
       </button>
       <button class="action-pill" id="act-env" type="button">
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-        <span>Copy Proxy Env</span>
+        <span data-i18n="ntp_env">复制代理</span>
       </button>
     </div>
   </div>
 
   <div class="modal-overlay" id="add-modal">
     <div class="modal">
-      <h3>Add Bookmark</h3>
-      <input type="text" id="bm-title" placeholder="Title">
+      <h3 data-i18n="ntp_add_bm">添加快捷书签</h3>
+      <input type="text" id="bm-title" data-i18n-placeholder="ntp_bm_title" placeholder="名称">
       <input type="url" id="bm-url" placeholder="https://...">
       <div class="modal-btns">
-        <button class="btn-cancel" id="bm-cancel" type="button">Cancel</button>
-        <button class="btn-save" id="bm-save" type="button">Add</button>
+        <button class="btn-cancel" id="bm-cancel" type="button" data-i18n="cancel">取消</button>
+        <button class="btn-save" id="bm-save" type="button" data-i18n="ntp_add">添加</button>
       </div>
     </div>
   </div>
 
+  <script src="i18n.js"></script>
   <script>
+    const i18n = window.APB_I18N;
     window.bookmarks = [];
     window.__history = [];
+    window.__lastBridgeInfo = null;
     let editMode = false;
 
     window.setTheme = function (theme) {
       document.body.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
     };
 
+    window.setLanguage = function (lang) {
+      i18n.setLang(lang);
+      i18n.applyDom(document);
+      document.title = i18n.t('new_tab_title');
+      document.getElementById('btn-edit-mode').textContent = i18n.t(editMode ? 'ntp_done' : 'ntp_edit');
+      if (window.__lastBridgeInfo) window.updateBridgeStatus(window.__lastBridgeInfo);
+    };
+
     window.updateBridgeStatus = function (info) {
+      window.__lastBridgeInfo = info;
       const online = !!(info && info.connected);
       document.body.classList.toggle('is-online', online);
       const parts = [];
@@ -355,7 +383,7 @@
         if (typeof info.latencyMs === 'number') parts.push(info.latencyMs + ' ms');
         parts.push(':' + (info.localPort || 7890));
       } else {
-        parts.push(info && info.device ? info.device + ' · Offline' : 'Disconnected');
+        parts.push(info && info.device ? `${info.device} · ${i18n.t('stats_offline')}` : i18n.t('no_device'));
       }
       document.getElementById('status-text').textContent = parts.join(' · ');
     };
@@ -435,6 +463,7 @@
     };
     document.getElementById('status-chip').onclick = () => console.log('__OPEN_NETWORK__');
     document.getElementById('act-network').onclick = () => console.log('__OPEN_NETWORK__');
+    document.getElementById('act-wiredrop').onclick = () => console.log('__OPEN_WIREDROP__');
     document.getElementById('act-terminal').onclick = () => console.log('__OPEN_TERMINAL__');
     document.getElementById('act-env').onclick = () => console.log('__COPY_ENV__');
 
@@ -451,10 +480,11 @@
     document.getElementById('add-modal').onclick = (e) => { if (e.target === e.currentTarget) e.currentTarget.classList.remove('active'); };
     document.getElementById('btn-edit-mode').onclick = () => {
       editMode = !editMode;
-      document.getElementById('btn-edit-mode').textContent = editMode ? 'Done' : 'Edit';
+      document.getElementById('btn-edit-mode').textContent = i18n.t(editMode ? 'ntp_done' : 'ntp_edit');
       renderBookmarks();
     };
 
+    i18n.applyDom(document);
     renderBookmarks();
   </script>
 </body>

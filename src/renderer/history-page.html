@@ -48,24 +48,32 @@
 <body data-theme="dark">
   <div class="page">
     <div class="toolbar">
-      <h1>History</h1>
-      <input type="search" class="search" id="search" placeholder="Search history..." aria-label="Search history">
-      <button class="btn-clear" id="btn-clear" type="button">Clear</button>
+      <h1 data-i18n="history_title">历史记录</h1>
+      <input type="search" class="search" id="search" data-i18n-placeholder="history_search_ph" placeholder="搜索历史记录..." aria-label="Search history">
+      <button class="btn-clear" id="btn-clear" type="button" data-i18n="clear">清空</button>
     </div>
     <div id="list"></div>
   </div>
+  <script src="i18n.js"></script>
   <script>
+    const i18n = window.APB_I18N;
     window.__history = [];
     let query = '';
     window.setTheme = (t) => document.body.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+    window.setLanguage = (lang) => {
+      i18n.setLang(lang);
+      i18n.applyDom(document);
+      document.title = i18n.t('history_title');
+      render();
+    };
     window.setHistory = (list) => { window.__history = Array.isArray(list) ? list : []; render(); };
     function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
     function dayLabel(ts) {
       const d = new Date(ts);
       const today = new Date(); today.setHours(0, 0, 0, 0);
       const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
-      if (d >= today) return 'Today';
-      if (d >= yesterday) return 'Yesterday';
+      if (d >= today) return i18n.t('history_today');
+      if (d >= yesterday) return i18n.t('history_yesterday');
       return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
     }
     function render() {
@@ -74,7 +82,7 @@
       const items = (window.__history || []).filter((item) => !q || (item.url || '').toLowerCase().includes(q) || (item.title || '').toLowerCase().includes(q));
       document.getElementById('btn-clear').disabled = !(window.__history || []).length;
       list.innerHTML = '';
-      if (!items.length) { list.innerHTML = `<div class="empty">${q ? 'No matches' : 'No history yet'}</div>`; return; }
+      if (!items.length) { list.innerHTML = `<div class="empty">${esc(q ? i18n.t('history_no_match') : i18n.t('history_empty'))}</div>`; return; }
       let currentDay = null, group = null;
       for (const item of items) {
         const label = dayLabel(item.timestamp || 0);
@@ -96,7 +104,8 @@
       }
     }
     document.getElementById('search').addEventListener('input', (e) => { query = e.target.value.trim(); render(); });
-    document.getElementById('btn-clear').onclick = () => { if (confirm('Clear all browsing history?')) console.log('__HISTORY_CLEAR__'); };
+    document.getElementById('btn-clear').onclick = () => { if (confirm(i18n.t('history_confirm_clear'))) console.log('__HISTORY_CLEAR__'); };
+    i18n.applyDom(document);
     render();
   </script>
 </body>

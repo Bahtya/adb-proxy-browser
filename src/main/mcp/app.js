@@ -35,7 +35,7 @@ const TOOLS = {
       version: ctx.app.getVersion(),
       connected: status.connected,
       device: status.device ? status.device.id : null,
-      config: { localPort: status.localPort, remotePort: status.remotePort, proxyType: status.proxyType, deviceId: status.deviceId, sshPort: status.sshPort, sshRemotePort: status.sshRemotePort, clipboardSync: status.clipboardSync },
+      config: { localPort: status.localPort, remotePort: status.remotePort, proxyType: status.proxyType, deviceId: status.deviceId, sshPort: status.sshPort, sshRemotePort: status.sshRemotePort, wireDropPort: status.wireDropPort, language: status.language },
       proxyUrl: status.proxyUrl,
       probe,
       devices: ctx.connectionManager().adbManager.getDevices(),

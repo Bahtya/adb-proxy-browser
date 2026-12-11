@@ -17,7 +17,6 @@ const {
 } = require('../src/main/network-lock');
 const { downloadPlatformTools } = require('../src/main/adb/download');
 const TerminalManager = require('../src/main/terminal');
-const ClipboardManager = require('../src/main/clipboard');
 const { EventEmitter } = require('events');
 
 installProcessNetworkLock();
@@ -172,10 +171,7 @@ async function testAdbMdnsEnv() {
   const tid = await tm.create({ mode: 'adb' });
   await tm.close(tid);
 
-  const cm = new ClipboardManager(fakeAdb, { readText: () => '', writeText() {} }, fakeSpawn);
-  await cm._shell(['cmd', 'clipboard', 'get']);
-
-  assert.strictEqual(seenEnvs.length, 2);
+  assert.strictEqual(seenEnvs.length, 1);
   for (const call of seenEnvs) {
     assert.ok(call.env, 'spawn must receive env');
     assert.strictEqual(call.env.ADB_MDNS, '0');

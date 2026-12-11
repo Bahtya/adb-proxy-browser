@@ -106,7 +106,7 @@ function appTool() {
         username: { type: "string" }, password: { type: "string" }, localPort: { type: "number" }, remotePort: { type: "number" },
         // config_set / connect take the settings themselves
         localPort: { type: "number" }, remotePort: { type: "number" }, proxyType: { type: "string", enum: ["http", "socks5"] },
-        deviceId: { type: "string" }, sshPort: { type: "number" }, sshRemotePort: { type: "number" }, clipboardSync: { type: "boolean" },
+        deviceId: { type: "string" }, sshPort: { type: "number" }, sshRemotePort: { type: "number" }, wireDropPort: { type: "number" }, language: { type: "string", enum: ["zh", "en"] },
       },
       required: ["action"],
     },

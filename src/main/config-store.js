@@ -7,19 +7,20 @@ const DEFAULTS = {
   localPort: 7890,
   remotePort: 7890,
   proxyType: 'http',
-  clipboardSync: false,
   deviceId: '',
   sshPort: 8022,
   sshRemotePort: 8022,
   socksPort: 0, // phone's SOCKS5 port for the second channel; 0 = off
+  wireDropPort: 7895, // loopback WireDrop HTTP+SSE port reverse-forwarded over USB
   mcpEnabled: false, // the MCP server inside the app (on by default for npm start)
   mcpPort: 8787,
   theme: 'dark',
+  language: 'zh',
   sidebarCollapsed: false,
   terminalDockPos: 'right'
 };
 
-const PORT_KEYS = ['localPort', 'remotePort', 'sshPort', 'sshRemotePort', 'mcpPort'];
+const PORT_KEYS = ['localPort', 'remotePort', 'sshPort', 'sshRemotePort', 'wireDropPort', 'mcpPort'];
 
 function sanitize(config = {}) {
   const out = { ...DEFAULTS };
@@ -28,12 +29,12 @@ function sanitize(config = {}) {
     out[key] = Number.isInteger(value) && value >= 1 && value <= 65535 ? value : DEFAULTS[key];
   }
   out.proxyType = config.proxyType === 'socks5' ? 'socks5' : 'http';
-  out.clipboardSync = config.clipboardSync === true;
   out.deviceId = typeof config.deviceId === 'string' ? config.deviceId : '';
   const socks = Number(config.socksPort);
   out.socksPort = Number.isInteger(socks) && socks >= 0 && socks <= 65535 ? socks : 0;
   out.mcpEnabled = config.mcpEnabled === true;
   out.theme = config.theme === 'light' ? 'light' : 'dark';
+  out.language = config.language === 'en' ? 'en' : 'zh';
   out.sidebarCollapsed = config.sidebarCollapsed === true;
   out.terminalDockPos = config.terminalDockPos === 'bottom' ? 'bottom' : 'right';
   return out;

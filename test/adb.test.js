@@ -368,6 +368,9 @@ async function socketClientProtocolRoundTrip() {
           } else if (cmd.startsWith('host:transport:')) {
             selectedSerial = cmd.slice('host:transport:'.length);
             socket.write('OKAY');
+          } else if (cmd === 'reverse:forward:tcp:7895;tcp:7895' || cmd === 'reverse:killforward:tcp:7895') {
+            socket.write('OKAY');
+            socket.end('OKAY');
           } else if (cmd.startsWith('shell:')) {
             const shellCmd = cmd.slice('shell:'.length);
             socket.write('OKAY');
@@ -399,6 +402,8 @@ async function socketClientProtocolRoundTrip() {
   assert.strictEqual(await client.listForwards(), 'usb-1 tcp:7890 tcp:7890\n');
   assert.strictEqual(await client.forward('usb-1', 'tcp:7890', 'tcp:7890'), true);
   assert.strictEqual(await client.killForward('usb-1', 'tcp:7890'), true);
+  assert.strictEqual(await client.reverseForward('usb-1', 'tcp:7895', 'tcp:7895'), true);
+  assert.strictEqual(await client.killReverse('usb-1', 'tcp:7895'), true);
 
   // PortForwarder routes standard commands over socketClient without spawning adb binary
   const fw = new PortForwarder('nonexistent-adb', client);

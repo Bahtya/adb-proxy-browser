@@ -2,7 +2,7 @@
 // measure the true cost of native module loading (adbkit -> usb/libusb).
 const _procStartMs = Date.now();
 
-const { app, BrowserWindow, clipboard, dialog, ipcMain, session, shell, safeStorage, webContents } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, session, shell, safeStorage, webContents } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -24,7 +24,7 @@ const { getAdbManager } = require('./adb');
 const { probeTunnel } = require('./tunnel-probe');
 const TrayManager = require('./tray');
 const { getLogPath, openLogFolder, clearLogs, chromiumLogFile } = require('./logger');
-const ClipboardManager = require('./clipboard');
+const { WireDropManager } = require('./wiredrop');
 const TerminalManager = require('./terminal');
 const { DownloadManager } = require('./downloads');
 const { createConfigStore, sanitize } = require('./config-store');
@@ -192,6 +192,9 @@ class ConnectionManager {
 
     // Same path for IPC and tray: the browser proxy follows the connection state.
     this._syncState();
+    if (wireDropManager) {
+      wireDropManager.syncReverse(device.id).catch(() => {});
+    }
     try {
       await setBrowserProxy();
     } catch (err) {
@@ -319,8 +322,9 @@ class ConnectionManager {
   setConfig(config) {
     this.config = sanitize({ ...this.config, ...config });
     this.adbManager.preferredDeviceId = this.config.deviceId;
-    if (clipboardManager) {
-      clipboardManager.setEnabled(this.config.clipboardSync);
+    if (wireDropManager) {
+      wireDropManager.setLanguage(this.config.language);
+      wireDropManager.setPort(this.config.wireDropPort).catch(() => {});
     }
     configStore.save(this.config);
   }
@@ -343,7 +347,7 @@ let mcpServer = null;
 const stats = new Stats();
 // Last probes, for the statistics panel
 const probeHistory = [];
-let clipboardManager = null;
+let wireDropManager = null;
 
 // History management
 const historyFile = path.join(app.getPath('userData'), 'url-history.json');
@@ -355,7 +359,7 @@ const bookmarksFile = path.join(app.getPath('userData'), 'bookmarks.json');
 
 // SSH credentials management
 const credentialsFile = path.join(app.getPath('userData'), 'ssh-credentials.json');
-// Settings (ports, device, proxy type, clipboard sync)
+// Settings (ports, device, proxy type, WireDrop, language)
 const configStore = createConfigStore(path.join(app.getPath('userData'), 'config.json'));
 const DEFAULT_BOOKMARKS = [
   { title: 'Google', url: 'https://www.google.com' },
@@ -1042,6 +1046,16 @@ app.whenReady().then(async () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('device:changed', devices);
     }
+    if (wireDropManager) {
+      const target = connectionManager.getConfig().deviceId
+        ? devices.find((d) => d.id === connectionManager.getConfig().deviceId && d.type === 'device')
+        : (devices.find((d) => d.type === 'device') || null);
+      if (target) {
+        wireDropManager.syncReverse(target.id).catch(() => {});
+      } else {
+        wireDropManager.clearReverse().catch(() => {});
+      }
+    }
   });
 
   terminalManager = new TerminalManager(connectionManager.adbManager);
@@ -1049,9 +1063,42 @@ app.whenReady().then(async () => {
   terminalManager.on('close', (info) => sendToRenderer('terminal:close', info));
   perf.mark('TerminalManager created');
 
-  clipboardManager = new ClipboardManager(connectionManager.adbManager, clipboard);
-  clipboardManager.on('status', (status) => sendToRenderer('clipboard:status', status));
-  ipcMain.handle('clipboard:getStatus', () => clipboardManager.getStatus());
+  wireDropManager = new WireDropManager({
+    dataDir: path.join(app.getPath('userData'), 'wiredrop'),
+    adbManager: connectionManager.adbManager,
+    port: connectionManager.getConfig().wireDropPort,
+    language: connectionManager.getConfig().language
+  });
+  wireDropManager.on('changed', (state) => sendToRenderer('wiredrop:updated', state));
+  ipcMain.handle('wiredrop:getState', () => wireDropManager.getState());
+  ipcMain.handle('wiredrop:setText', (event, text) => wireDropManager.setText(text));
+  ipcMain.handle('wiredrop:addImage', (event, payload) => wireDropManager.addImage(payload));
+  ipcMain.handle('wiredrop:getImageData', (event, id) => wireDropManager.getImageDataUrl(id));
+  ipcMain.handle('wiredrop:deleteImage', (event, id) => wireDropManager.deleteImage(id));
+  ipcMain.handle('wiredrop:copyImage', (event, id) => {
+    const filePath = wireDropManager.getImageFilePath(id);
+    if (!filePath) return false;
+    const img = nativeImage.createFromPath(filePath);
+    if (img.isEmpty()) return false;
+    clipboard.writeImage(img);
+    return true;
+  });
+  ipcMain.handle('wiredrop:saveImage', (event, id) => {
+    const found = wireDropManager.getImageBuffer(id);
+    if (!found) return null;
+    const dir = app.getPath('downloads');
+    const parsed = path.parse(found.entry.name || 'image.png');
+    let candidate = path.join(dir, parsed.base);
+    let idx = 1;
+    while (fs.existsSync(candidate)) {
+      candidate = path.join(dir, `${parsed.name} (${idx++})${parsed.ext}`);
+    }
+    fs.writeFileSync(candidate, found.buffer);
+    return { savedPath: candidate, filename: path.basename(candidate) };
+  });
+  ipcMain.handle('wiredrop:clear', (event, opts) => wireDropManager.clear(opts || {}));
+  ipcMain.handle('wiredrop:rotateToken', () => wireDropManager.rotateToken());
+  ipcMain.handle('wiredrop:syncReverse', () => wireDropManager.syncReverse());
   ipcMain.handle('connection:getStats', () => ({ probeHistory: probeHistory.slice() }));
 
   // The statistics panel (stats-page.html) reads this every couple of seconds
@@ -1069,15 +1116,20 @@ app.whenReady().then(async () => {
       },
       terminals: terminalManager.list().map((s) => ({ id: s.id, mode: s.mode, bytes: (s.tail || '').length })),
       downloads: { total: downloads.length, active: downloads.filter((d) => d.state === 'progressing' || d.state === 'paused').length, bytes: downloads.reduce((n, d) => n + (d.state === 'completed' ? d.received : 0), 0) },
-      clipboard: clipboardManager.getStatus(),
+      wireDrop: {
+        listening: wireDropManager.listening,
+        port: wireDropManager.port,
+        reverseActive: wireDropManager.reverseActive,
+        imageCount: wireDropManager.data.images.length
+      },
       adb: { devices: connectionManager.adbManager.getDevices().length, error: connectionManager.adbManager.getServerError() }
     };
   });
   ipcMain.handle('stats:reset', () => stats.reset());
-  // Sync was enabled in a previous session: start polling again (setConfig does this
-  // on later changes).
-  clipboardManager.setEnabled(connectionManager.getConfig().clipboardSync);
-  perf.mark('ClipboardManager created');
+  wireDropManager.start().catch((err) => {
+    console.warn('[WireDrop] Could not start loopback server:', err.message);
+  });
+  perf.mark('WireDropManager created');
 
   // Downloads go to the system Downloads folder; the list lives in the renderer
   downloadManager = new DownloadManager({
@@ -1146,15 +1198,13 @@ function startAdb() {
       if (mainWindow && !mainWindow.isDestroyed()) {
         const devices = adbManager.getDevices();
         mainWindow.webContents.send('device:changed', devices);
-        // Forwarding works without adbkit; device tracking polls and clipboard
-        // sync is off. Tell the renderer without the blocking "ADB not found" UI.
-        if (!adbManager.client) {
-          const degraded = adbManager.getServerError();
-          mainWindow.webContents.send('adb:error', {
-            message: degraded ? degraded.message : 'ADB library (adbkit) unavailable',
-            help: 'Device list is polled every few seconds; clipboard sync needs the adbkit library.',
-            fatal: false
-          });
+      }
+      if (wireDropManager) {
+        const target = connectionManager.getConfig().deviceId
+          ? adbManager.getDeviceById(connectionManager.getConfig().deviceId)
+          : adbManager.getFirstDevice();
+        if (target && target.type === 'device') {
+          wireDropManager.syncReverse(target.id).catch(() => {});
         }
       }
     } else {
@@ -1207,18 +1257,19 @@ app.on('before-quit', async (event) => {
   if (quitState === 'cleaning') return;
   quitState = 'cleaning';
   app.isQuitting = true;
-  if (clipboardManager) {
-    clipboardManager.destroy();
-  }
   if (connectionManager && terminalManager) {
     try {
+      const cleanups = [connectionManager.disconnect(), terminalManager.closeAll()];
+      if (wireDropManager) cleanups.push(wireDropManager.stop());
       await Promise.race([
-        Promise.all([connectionManager.disconnect(), terminalManager.closeAll()]),
+        Promise.all(cleanups),
         new Promise((resolve) => setTimeout(resolve, 3000).unref())
       ]);
     } catch (err) {
       console.error('[App] Cleanup failed:', err.message);
     }
+  } else if (wireDropManager) {
+    await wireDropManager.stop().catch(() => {});
   }
   if (mcpServer) mcpServer.stop();
   quitState = 'done';

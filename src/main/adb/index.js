@@ -1,5 +1,6 @@
 const { getDeviceManager } = require('./device');
 const PortForwarder = require('./forward');
+const { AdbSocketClient } = require('./socket-client');
 const { validateAdbArgs } = require('../network-lock');
 // adbkit is NOT required at module load time. It is lazy-loaded inside init()
 // because adbkit transitively pulls in the 'usb' native addon (libusb), which
@@ -155,6 +156,36 @@ class AdbManager {
     if (!serial) return false;
 
     return this.portForwarder.removeForward(serial, localPort);
+  }
+
+  /**
+   * Reverse-forward a TCP port from phone back to PC (127.0.0.1) over USB
+   */
+  async reverseForward(remotePort, localPort, deviceId = null) {
+    if (!this.initialized) {
+      throw new Error('ADB not ready. Please start ADB server first.');
+    }
+    const device = deviceId
+      ? this.deviceManager.getDeviceById(deviceId)
+      : this.deviceManager.getFirstDevice();
+    if (!device) {
+      throw new Error('No device connected');
+    }
+    const client = (this.deviceManager && this.deviceManager.client && typeof this.deviceManager.client.reverseForward === 'function')
+      ? this.deviceManager.client
+      : new AdbSocketClient();
+    return client.reverseForward(device.id, `tcp:${remotePort}`, `tcp:${localPort}`);
+  }
+
+  async removeReverseForward(remotePort, deviceId = null) {
+    if (!this.initialized) return false;
+    const device = deviceId ? null : this.getDevice();
+    const serial = deviceId || (device && device.id);
+    if (!serial) return false;
+    const client = (this.deviceManager && this.deviceManager.client && typeof this.deviceManager.client.killReverse === 'function')
+      ? this.deviceManager.client
+      : new AdbSocketClient();
+    return client.killReverse(serial, `tcp:${remotePort}`);
   }
 
   /**

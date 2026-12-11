@@ -22,9 +22,9 @@
               <path d="M5.5 12h10.5M10.5 9.5L13 12l-2.5 2.5" stroke="var(--zf-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
               <circle cx="18" cy="12" r="2.2" fill="var(--zf-emerald)"/>
             </svg>
-            <span class="sb-label brand-name">ADB Proxy</span>
+            <span class="sb-label brand-name" data-i18n="brand_name">ADB 浏览器</span>
           </div>
-          <button id="btn-sidebar-toggle" class="icon-btn no-drag" type="button" title="Toggle Sidebar" aria-label="Toggle Sidebar">
+          <button id="btn-sidebar-toggle" class="icon-btn no-drag" type="button" data-i18n-title="sidebar_toggle" title="折叠/展开侧栏" aria-label="Toggle Sidebar">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="3" width="18" height="18" rx="3"/>
               <path d="M9 3v18"/>
@@ -43,8 +43,8 @@
               </svg>
             </div>
             <div class="sb-label bridge-meta">
-              <span id="sb-device-name" class="status-text">No Device</span>
-              <span id="sb-device-sub" class="bridge-sub">Offline</span>
+              <span id="sb-device-name" class="status-text" data-i18n="no_device">未连接</span>
+              <span id="sb-device-sub" class="bridge-sub" data-i18n="nic_locked">纯 USB</span>
             </div>
           </div>
           <button id="btn-bridge-power" class="sb-label bridge-power-btn" type="button" title="Connect / Disconnect" aria-label="Toggle tunnel">
@@ -77,34 +77,39 @@
         <div id="tab-bar" class="tab-bar no-drag">
           <div id="tab-list" class="tab-list" role="tablist"></div>
         </div>
-        <button id="btn-new-tab" class="btn-new-tab no-drag" type="button" title="New Tab (Ctrl+T)" aria-label="New tab">
+        <button id="btn-new-tab" class="btn-new-tab no-drag" type="button" data-i18n-title="new_tab" title="新建标签页 (Ctrl+T)" aria-label="New tab">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <path d="M12 5v14M5 12h14"/>
           </svg>
-          <span class="sb-label">New Tab</span>
+          <span class="sb-label" data-i18n="new_tab">新建标签页</span>
         </button>
       </div>
 
-      <!-- Bottom 4-Icon Utility Dock -->
+      <!-- Bottom 5-Icon Utility Dock -->
       <div class="sidebar-footer no-drag">
-        <button id="btn-terminal" class="dock-icon-btn btn-terminal" type="button" title="Terminal (ADB / SSH)" aria-label="Open terminal">
+        <button id="btn-terminal" class="dock-icon-btn btn-terminal" type="button" data-i18n-title="dock_terminal" title="终端" aria-label="Open terminal">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>
           </svg>
           <span id="terminal-active-dot" class="dock-dot hidden"></span>
         </button>
-        <button id="btn-downloads" class="sb-label dock-icon-btn btn-downloads" type="button" title="Downloads" aria-label="Downloads">
+        <button id="btn-wiredrop" class="sb-label dock-icon-btn" type="button" data-i18n-title="dock_wiredrop" title="线传" aria-label="WireDrop">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h5M8 17h3"/>
+          </svg>
+        </button>
+        <button id="btn-downloads" class="sb-label dock-icon-btn btn-downloads" type="button" data-i18n-title="dock_downloads" title="下载" aria-label="Downloads">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
           </svg>
           <span id="downloads-badge" class="downloads-badge hidden"></span>
         </button>
-        <button id="btn-history" class="sb-label dock-icon-btn" type="button" title="History" aria-label="History">
+        <button id="btn-history" class="sb-label dock-icon-btn" type="button" data-i18n-title="dock_history" title="历史记录" aria-label="History">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>
           </svg>
         </button>
-        <button id="btn-settings" class="sb-label dock-icon-btn btn-settings" type="button" title="Settings" aria-label="Settings">
+        <button id="btn-settings" class="sb-label dock-icon-btn btn-settings" type="button" data-i18n-title="dock_settings" title="设置" aria-label="Settings">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -119,30 +124,36 @@
         <!-- Minimal 42px Top Bar -->
         <header class="toolbar drag-region">
           <div class="toolbar-nav no-drag">
-            <button id="btn-back" class="nav-btn" type="button" title="Back (Alt+Left)" aria-label="Go back">
+            <button id="btn-back" class="nav-btn" type="button" data-i18n-title="nav_back" title="后退 (Alt+Left)" aria-label="Go back">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
             </button>
-            <button id="btn-forward" class="nav-btn" type="button" title="Forward (Alt+Right)" aria-label="Go forward">
+            <button id="btn-forward" class="nav-btn" type="button" data-i18n-title="nav_forward" title="前进 (Alt+Right)" aria-label="Go forward">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
             </button>
-            <button id="btn-refresh" class="nav-btn" type="button" title="Refresh (F5)" aria-label="Refresh page">
+            <button id="btn-refresh" class="nav-btn" type="button" data-i18n-title="nav_refresh" title="刷新 (F5)" aria-label="Refresh page">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
             </button>
-            <button id="btn-home" class="nav-btn" type="button" title="Home" aria-label="Go to home page">
+            <button id="btn-home" class="nav-btn" type="button" data-i18n-title="nav_home" title="主页" aria-label="Go to home page">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
             </button>
           </div>
 
           <!-- Floating Address Pill -->
-          <div class="url-bar no-drag">
-            <button id="top-route-chip" class="route-chip" type="button" title="Open Network Cockpit">
+          <div class="url-bar no-drag" id="url-bar">
+            <button id="top-route-chip" class="route-chip" type="button" data-i18n-title="ntp_network" title="连接">
               <span id="top-route-dot" class="route-dot"></span>
-              <span id="top-route-label">ADB Lock</span>
+              <span id="top-route-label" data-i18n="adb_lock">未连接</span>
             </button>
+            <span id="top-lock-help" class="help-q help-q-down" tabindex="0" data-i18n-tip="tip_zero_nic">?</span>
             <span class="url-sep"></span>
-            <input type="text" id="url-input" placeholder="Search or enter URL" aria-label="URL input" autocomplete="off">
-            <button id="zoom-indicator" class="zoom-indicator hidden" type="button" title="Reset zoom (Ctrl+0)"></button>
-            <button id="btn-bookmark-star" class="bookmark-star" type="button" title="Bookmark this page" aria-label="Bookmark page">
+            <span class="url-lock-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+              </svg>
+            </span>
+            <input type="text" id="url-input" data-i18n-placeholder="url_placeholder" placeholder="搜索或输入网址" aria-label="URL input" autocomplete="off">
+            <button id="zoom-indicator" class="zoom-indicator hidden" type="button" data-i18n-title="zoom_reset_title" title="重置缩放 (Ctrl+0)"></button>
+            <button id="btn-bookmark-star" class="bookmark-star" type="button" data-i18n-title="bookmark_title" title="收藏此页" aria-label="Bookmark page">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                 <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
               </svg>
@@ -175,7 +186,7 @@
                 <!-- Floating Find Bar -->
                 <div id="find-bar" class="find-bar">
                   <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                  <input type="text" id="find-input" placeholder="Find in page" aria-label="Find in page">
+                  <input type="text" id="find-input" data-i18n-placeholder="find_placeholder" placeholder="页内查找" aria-label="Find in page">
                   <span id="find-count" class="find-count"></span>
                   <button id="find-prev" class="find-nav-btn" type="button" title="Previous (Shift+Enter)" aria-label="Previous match">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg>
@@ -219,8 +230,8 @@
     <!-- Bottom-Left Downloads Popover -->
     <div id="downloads-panel" class="popover-panel downloads-panel hidden">
       <div class="popover-header">
-        <span>Downloads</span>
-        <button id="btn-clear-downloads" class="popover-action" type="button">Clear</button>
+        <span data-i18n="downloads">下载</span>
+        <button id="btn-clear-downloads" class="popover-action" type="button" data-i18n="clear">清空</button>
       </div>
       <div id="downloads-list" class="downloads-list"></div>
     </div>
@@ -228,12 +239,12 @@
     <!-- Bottom-Left History Slide-Over Popover -->
     <div id="history-panel" class="popover-panel history-panel hidden">
       <div class="history-pop-head">
-        <input type="search" id="history-search-input" class="history-search-input" placeholder="Filter history..." aria-label="Filter history">
-        <button id="btn-clear-history-pop" class="popover-danger" type="button">Clear</button>
+        <input type="search" id="history-search-input" class="history-search-input" data-i18n-placeholder="filter_history" placeholder="筛选历史记录..." aria-label="Filter history">
+        <button id="btn-clear-history-pop" class="popover-danger" type="button" data-i18n="clear">清空</button>
       </div>
       <div id="history-pop-list" class="history-pop-list"></div>
       <div class="history-pop-foot">
-        <button id="btn-open-history-tab" class="popover-action" type="button">Open full history →</button>
+        <button id="btn-open-history-tab" class="popover-action" type="button" data-i18n="open_full_history">查看全部历史 →</button>
       </div>
     </div>
 
@@ -242,7 +253,7 @@
       <div class="modal-content settings-sheet">
         <div class="modal-header">
           <div class="modal-title-wrap">
-            <h2>Settings</h2>
+            <h2 data-i18n="settings_title">设置</h2>
             <span id="app-version-chip" class="version-pill">v1.0.0</span>
           </div>
           <button id="btn-close-settings" class="close-btn" type="button" aria-label="Close">
@@ -252,10 +263,10 @@
 
         <div class="settings-body">
           <nav class="settings-nav" aria-label="Settings categories">
-            <button type="button" class="settings-nav-btn active" data-settings-tab="appearance">Appearance</button>
-            <button type="button" class="settings-nav-btn" data-settings-tab="tunnel">Tunnel</button>
-            <button type="button" class="settings-nav-btn" data-settings-tab="integrations">Integrations</button>
-            <button type="button" class="settings-nav-btn" data-settings-tab="about">About</button>
+            <button type="button" class="settings-nav-btn active" data-settings-tab="appearance" data-i18n="tab_appearance">外观</button>
+            <button type="button" class="settings-nav-btn" data-settings-tab="tunnel" data-i18n="tab_tunnel">隧道</button>
+            <button type="button" class="settings-nav-btn" data-settings-tab="integrations" data-i18n="tab_integrations">扩展</button>
+            <button type="button" class="settings-nav-btn" data-settings-tab="about" data-i18n="tab_about">关于</button>
           </nav>
 
           <div class="settings-pane-wrap">
@@ -264,25 +275,32 @@
               <div class="theme-picker-grid">
                 <button type="button" class="theme-pick-card" data-theme-pick="dark">
                   <div class="theme-preview theme-preview-dark"><span></span></div>
-                  <span>Obsidian</span>
+                  <span data-i18n="theme_obsidian">黑曜暗色</span>
                 </button>
                 <button type="button" class="theme-pick-card" data-theme-pick="light">
                   <div class="theme-preview theme-preview-light"><span></span></div>
-                  <span>Porcelain</span>
+                  <span data-i18n="theme_porcelain">素瓷浅色</span>
                 </button>
               </div>
               <div class="setting-row">
-                <label for="settings-compact-sidebar">Compact Sidebar</label>
+                <label for="settings-language" data-i18n="language">界面语言</label>
+                <select id="settings-language">
+                  <option value="zh">简体中文</option>
+                  <option value="en">English</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <label for="settings-compact-sidebar" data-i18n="compact_sidebar">紧凑侧栏</label>
                 <label class="toggle-switch">
                   <input type="checkbox" id="settings-compact-sidebar">
                   <span class="toggle-slider"></span>
                 </label>
               </div>
               <div class="setting-row">
-                <label for="settings-terminal-dock">Terminal Dock</label>
+                <label for="settings-terminal-dock" data-i18n="terminal_dock">终端位置</label>
                 <select id="settings-terminal-dock">
-                  <option value="right">Right</option>
-                  <option value="bottom">Bottom</option>
+                  <option value="right" data-i18n="dock_right">右侧</option>
+                  <option value="bottom" data-i18n="dock_bottom">底部</option>
                 </select>
               </div>
             </div>
@@ -290,76 +308,85 @@
             <!-- Tunnel -->
             <div id="spane-tunnel" class="settings-pane hidden">
               <div class="setting-row">
-                <label for="settings-device">ADB Device</label>
+                <label for="settings-device" data-i18n="adb_device">ADB 设备</label>
                 <select id="settings-device">
-                  <option value="">Auto</option>
+                  <option value="" data-i18n="device_auto">自动选择</option>
                 </select>
               </div>
               <div class="setting-row">
-                <label for="settings-proxy-port">Local Port</label>
+                <label for="settings-proxy-port" data-i18n="local_port">本机端口</label>
                 <input type="number" id="settings-proxy-port" value="7890" min="1" max="65535">
               </div>
               <div class="setting-row">
-                <label for="settings-remote-port">Phone Port</label>
+                <label for="settings-remote-port" data-i18n="phone_port">手机端口</label>
                 <input type="number" id="settings-remote-port" value="7890" min="1" max="65535">
               </div>
               <div class="setting-row">
-                <label for="settings-proxy-type">Protocol</label>
+                <label for="settings-proxy-type" data-i18n="protocol">代理协议</label>
                 <select id="settings-proxy-type">
                   <option value="http" selected>HTTP</option>
                   <option value="socks5">SOCKS5</option>
                 </select>
               </div>
               <div class="setting-row">
-                <label for="settings-socks-port">Dual SOCKS5 Port</label>
+                <span class="label-with-help">
+                  <label for="settings-socks-port" data-i18n="dual_socks_port">双通道 SOCKS5</label>
+                  <span class="help-q help-q-right" tabindex="0" data-i18n-tip="tip_dual_socks">?</span>
+                </span>
                 <input type="number" id="settings-socks-port" value="0" min="0" max="65535" placeholder="0">
               </div>
               <div class="setting-row">
-                <label for="settings-ssh-port">SSH Local Port</label>
+                <label for="settings-ssh-port" data-i18n="ssh_local_port">SSH 本机端口</label>
                 <input type="number" id="settings-ssh-port" value="8022" min="1" max="65535">
               </div>
               <div class="setting-row">
-                <label for="settings-ssh-remote-port">SSH Phone Port</label>
+                <label for="settings-ssh-remote-port" data-i18n="ssh_phone_port">SSH 手机端口</label>
                 <input type="number" id="settings-ssh-remote-port" value="8022" min="1" max="65535">
               </div>
               <div class="setting-row">
-                <label>SSH Credentials</label>
-                <button type="button" id="btn-clear-ssh-creds" class="btn-soft-danger">Clear Saved</button>
+                <label data-i18n="ssh_creds">SSH 凭据</label>
+                <button type="button" id="btn-clear-ssh-creds" class="btn-soft-danger" data-i18n="clear_saved">清除已存</button>
               </div>
             </div>
 
             <!-- Integrations -->
             <div id="spane-integrations" class="settings-pane hidden">
               <div class="setting-row">
-                <label for="settings-clipboard-sync">Clipboard Sync</label>
-                <label class="toggle-switch">
-                  <input type="checkbox" id="settings-clipboard-sync">
-                  <span class="toggle-slider"></span>
-                </label>
+                <span class="label-with-help">
+                  <label for="settings-wiredrop-port" data-i18n="wiredrop_port">线传端口</label>
+                  <span class="help-q help-q-right" tabindex="0" data-i18n-tip="tip_wiredrop_port">?</span>
+                </span>
+                <input type="number" id="settings-wiredrop-port" value="7895" min="1" max="65535">
               </div>
               <div class="setting-row">
-                <label for="settings-mcp-enabled">MCP Server</label>
+                <span class="label-with-help">
+                  <label for="settings-mcp-enabled" data-i18n="mcp_server">MCP 服务</label>
+                  <span class="help-q help-q-right" tabindex="0" data-i18n-tip="tip_mcp">?</span>
+                </span>
                 <label class="toggle-switch">
                   <input type="checkbox" id="settings-mcp-enabled">
                   <span class="toggle-slider"></span>
                 </label>
               </div>
               <div class="setting-row">
-                <label for="settings-mcp-port">MCP Port</label>
+                <label for="settings-mcp-port" data-i18n="mcp_port">MCP 端口</label>
                 <input type="number" id="settings-mcp-port" value="8787" min="1" max="65535">
               </div>
               <div class="setting-row">
-                <label for="settings-mcp-url">MCP Endpoint</label>
+                <label for="settings-mcp-url" data-i18n="mcp_endpoint">MCP 地址</label>
                 <div class="inline-copy-group">
                   <input type="text" id="settings-mcp-url" readonly placeholder="off">
-                  <button type="button" id="btn-copy-mcp" class="btn-soft">Copy</button>
+                  <button type="button" id="btn-copy-mcp" class="btn-soft" data-i18n="copy">复制</button>
                 </div>
               </div>
               <div id="settings-mcp-status" class="mcp-status-line"></div>
 
               <div class="env-section">
                 <div class="env-head">
-                  <span>Proxy Env</span>
+                  <span class="label-with-help">
+                    <span data-i18n="proxy_env">代理环境变量</span>
+                    <span class="help-q help-q-right" tabindex="0" data-i18n-tip="tip_proxy_env">?</span>
+                  </span>
                   <div class="seg-group">
                     <button type="button" class="seg-btn active" data-env-shell="powershell">PowerShell</button>
                     <button type="button" class="seg-btn" data-env-shell="bash">Bash</button>
@@ -369,7 +396,7 @@
                   <button type="button" class="env-copy-btn" id="copy-env-http"><span class="env-label">HTTP</span></button>
                   <button type="button" class="env-copy-btn" id="copy-env-https"><span class="env-label">HTTPS</span></button>
                   <button type="button" class="env-copy-btn" id="copy-env-all"><span class="env-label">ALL</span></button>
-                  <button type="button" class="env-copy-btn env-copy-all" id="copy-env-all-combined"><span class="env-label">Copy All</span></button>
+                  <button type="button" class="env-copy-btn env-copy-all" id="copy-env-all-combined"><span class="env-label" data-i18n="copy_all">复制全部</span></button>
                 </div>
                 <div class="env-preview" id="env-preview"><code id="env-preview-code"></code></div>
               </div>
@@ -382,11 +409,11 @@
                 <span id="about-version" class="about-ver">v1.0.0</span>
               </div>
               <div class="setting-row log-path-row">
-                <label for="settings-log-path">Log File</label>
+                <label for="settings-log-path" data-i18n="log_file">日志文件</label>
                 <div class="log-path-container">
                   <input type="text" id="settings-log-path" readonly>
-                  <button type="button" class="btn-soft" id="btn-open-log-folder">Open</button>
-                  <button type="button" class="btn-soft-danger" id="btn-clear-logs">Clear</button>
+                  <button type="button" class="btn-soft" id="btn-open-log-folder" data-i18n="open_folder">打开</button>
+                  <button type="button" class="btn-soft-danger" id="btn-clear-logs" data-i18n="clear">清空</button>
                 </div>
               </div>
             </div>
@@ -394,8 +421,8 @@
         </div>
 
         <div class="modal-footer">
-          <button id="btn-cancel-settings" class="btn-ghost" type="button">Cancel</button>
-          <button id="btn-save-settings" class="btn-primary" type="button">Save</button>
+          <button id="btn-cancel-settings" class="btn-ghost" type="button" data-i18n="cancel">取消</button>
+          <button id="btn-save-settings" class="btn-primary" type="button" data-i18n="save">保存</button>
         </div>
       </div>
     </div>
@@ -404,6 +431,7 @@
     <div id="toast" class="toast hidden"></div>
   </div>
 
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

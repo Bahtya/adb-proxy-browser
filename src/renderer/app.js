@@ -21,6 +21,7 @@ const elements = {
   btnHome: document.getElementById('btn-home'),
   topRouteChip: document.getElementById('top-route-chip'),
   topRouteLabel: document.getElementById('top-route-label'),
+  urlBar: document.getElementById('url-bar'),
   urlInput: document.getElementById('url-input'),
   urlSuggestions: document.getElementById('url-suggestions'),
   zoomIndicator: document.getElementById('zoom-indicator'),
@@ -34,6 +35,7 @@ const elements = {
   // Sidebar Bottom Utility Dock
   btnTerminal: document.getElementById('btn-terminal'),
   terminalActiveDot: document.getElementById('terminal-active-dot'),
+  btnWireDrop: document.getElementById('btn-wiredrop'),
   btnDownloads: document.getElementById('btn-downloads'),
   downloadsBadge: document.getElementById('downloads-badge'),
   btnHistory: document.getElementById('btn-history'),
@@ -86,6 +88,9 @@ const elements = {
   toast: document.getElementById('toast')
 };
 
+const i18n = window.APB_I18N;
+const tr = (key) => (i18n ? i18n.t(key) : key);
+
 let toastTimer = null;
 function showToast(message, tone = 'success') {
   if (!elements.toast) return;
@@ -93,6 +98,101 @@ function showToast(message, tone = 'success') {
   elements.toast.className = 'toast' + (tone === 'muted' ? ' is-muted' : tone === 'error' ? ' is-error' : '');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => elements.toast.classList.add('hidden'), 2200);
+}
+
+function triggerDownloadCatch(endX, endY) {
+  const btn = elements.btnDownloads;
+  if (!btn) return;
+  btn.classList.remove('dock-catch-bounce');
+  void btn.offsetWidth;
+  btn.classList.add('dock-catch-bounce');
+  setTimeout(() => btn.classList.remove('dock-catch-bounce'), 520);
+
+  const badge = elements.downloadsBadge;
+  if (badge && !badge.classList.contains('hidden')) {
+    badge.classList.remove('badge-pop');
+    void badge.offsetWidth;
+    badge.classList.add('badge-pop');
+    setTimeout(() => badge.classList.remove('badge-pop'), 450);
+  }
+
+  if (typeof endX === 'number' && typeof endY === 'number') {
+    const ripple = document.createElement('div');
+    ripple.className = 'dock-ripple';
+    ripple.style.left = `${endX}px`;
+    ripple.style.top = `${endY}px`;
+    document.body.appendChild(ripple);
+    setTimeout(() => ripple.remove(), 600);
+  }
+}
+
+function animateFlyToDownloads({ startX, startY, thumbDataUrl } = {}) {
+  const targetBtn = elements.btnDownloads;
+  if (!targetBtn) return;
+  const targetRect = targetBtn.getBoundingClientRect();
+  if (!targetRect || (!targetRect.width && !targetRect.height)) return;
+
+  const endX = targetRect.left + targetRect.width / 2;
+  const endY = targetRect.top + targetRect.height / 2;
+
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduced) {
+    triggerDownloadCatch(endX, endY);
+    return;
+  }
+
+  let sx = typeof startX === 'number' ? startX : null;
+  let sy = typeof startY === 'number' ? startY : null;
+  if (sx === null || sy === null) {
+    const viewRect = (elements.browserContainer || document.body).getBoundingClientRect();
+    sx = viewRect.left + viewRect.width * 0.5;
+    sy = viewRect.top + Math.min(110, viewRect.height * 0.25);
+  }
+
+  const orb = document.createElement('div');
+  if (thumbDataUrl) {
+    orb.className = 'fly-orb has-thumb';
+    const img = document.createElement('img');
+    img.src = thumbDataUrl;
+    img.alt = '';
+    orb.appendChild(img);
+  } else {
+    orb.className = 'fly-orb';
+    orb.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><polyline points="7 11 12 16 17 11"/><path d="M5 20h14"/></svg>';
+  }
+  orb.style.transform = `translate3d(${sx}px, ${sy}px, 0) scale(1)`;
+  document.body.appendChild(orb);
+
+  // Parabolic quadratic Bezier arcing upward before curving down to the dock button
+  const cpX = (sx + endX) * 0.5 + 42;
+  const cpY = Math.min(sy, endY) - 110;
+  const duration = 560;
+  const startedAt = performance.now();
+
+  function step(now) {
+    const rawT = Math.min(1, (now - startedAt) / duration);
+    const t = rawT < 0.5
+      ? 4 * rawT * rawT * rawT
+      : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+    const inv = 1 - t;
+    const x = inv * inv * sx + 2 * inv * t * cpX + t * t * endX;
+    const y = inv * inv * sy + 2 * inv * t * cpY + t * t * endY;
+    const scale = rawT < 0.35
+      ? 1 + 0.16 * (rawT / 0.35)
+      : 1.16 - 0.76 * ((rawT - 0.35) / 0.65);
+    const opacity = rawT > 0.85 ? Math.max(0, 1 - (rawT - 0.85) / 0.15) : 1;
+
+    orb.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+    orb.style.opacity = opacity.toFixed(3);
+
+    if (rawT < 1) {
+      requestAnimationFrame(step);
+    } else {
+      orb.remove();
+      triggerDownloadCatch(endX, endY);
+    }
+  }
+  requestAnimationFrame(step);
 }
 
 // URL History Manager (uses main process for persistence)
@@ -649,27 +749,27 @@ class TerminalPanel {
       dialog.className = 'terminal-credential-dialog';
       dialog.innerHTML = `
         <div class="terminal-credential-content">
-          <h3>SSH Login</h3>
+          <h3>${escapeHtml(tr('ssh_login'))}</h3>
           <p class="credential-sub">127.0.0.1:${parseInt(state.config.sshPort, 10) || 8022}</p>
           <div class="credential-field">
-            <label>Username</label>
+            <label>${escapeHtml(tr('ssh_username'))}</label>
             <input type="text" id="ssh-username" value="${escapeHtml(saved?.username || '')}" placeholder="u0_a291">
           </div>
           <div class="credential-field">
-            <label>Password</label>
-            <input type="password" id="ssh-password" value="${escapeHtml(saved?.password || '')}" placeholder="Password">
+            <label>${escapeHtml(tr('ssh_password'))}</label>
+            <input type="password" id="ssh-password" value="${escapeHtml(saved?.password || '')}" placeholder="${escapeHtml(tr('ssh_password'))}">
           </div>
           <div class="credential-checkbox">
             <label>
               <input type="checkbox" id="ssh-remember" ${saved ? 'checked' : ''}>
-              Remember credentials
+              ${escapeHtml(tr('ssh_remember'))}
             </label>
           </div>
           <div class="credential-buttons">
-            <button id="ssh-cancel" class="btn-cancel" type="button">Cancel</button>
-            <button id="ssh-connect" class="btn-connect" type="button">Connect</button>
+            <button id="ssh-cancel" class="btn-cancel" type="button">${escapeHtml(tr('cancel'))}</button>
+            <button id="ssh-connect" class="btn-connect" type="button">${escapeHtml(tr('ssh_connect'))}</button>
           </div>
-          <p class="credential-hint">Run "sshd" in Termux on your phone first.</p>
+          <p class="credential-hint">${escapeHtml(tr('ssh_hint'))}</p>
         </div>
       `;
       (elements.appFrame || document.body).appendChild(dialog);
@@ -811,22 +911,55 @@ const newTabUrl = (page) => `${rendererDir}/${page}`;
 const isInternalPage = (url) => typeof url === 'string' && url.startsWith(`${rendererDir}/`);
 const INTERNAL_PAGES = {
   'adb-status': 'adb-status-page.html',
+  wiredrop: 'wiredrop-page.html',
   history: 'history-page.html',
   stats: 'stats-page.html'
 };
+
+function isLockedAppTab(tabOrUrl) {
+  if (!tabOrUrl) return false;
+  if (typeof tabOrUrl === 'string') return tabOrUrl === 'wiredrop' || tabOrUrl.includes('wiredrop-page.html');
+  if (tabOrUrl.url === 'wiredrop') return true;
+  try {
+    const cur = tabOrUrl.webview && tabOrUrl.webview.getURL();
+    return Boolean(cur && cur.includes('wiredrop-page.html'));
+  } catch (e) {
+    return false;
+  }
+}
 
 function internalDisplayUrl(url) {
   if (!url) return '';
   if (url.includes('new-tab-page.html')) return 'adb://newtab';
   if (url.includes('adb-status-page.html')) return 'adb://network';
+  if (url.includes('wiredrop-page.html')) return tr('url_locked_label');
   if (url.includes('stats-page.html')) return 'adb://stats';
   if (url.includes('history-page.html')) return 'adb://history';
   return '';
 }
 
+function syncUrlBarLock(tab) {
+  const locked = isLockedAppTab(tab);
+  if (elements.urlBar) elements.urlBar.classList.toggle('is-locked', locked);
+  if (elements.urlInput) {
+    elements.urlInput.readOnly = locked;
+    if (locked) {
+      elements.urlInput.value = tr('url_locked_label');
+      hideSuggestions();
+    }
+  }
+  if (elements.btnBookmarkStar && locked) elements.btnBookmarkStar.classList.add('hidden');
+}
+
 function pushThemeToWebview(webview) {
   try {
     webview.executeJavaScript(`if (typeof window.setTheme === 'function') window.setTheme(${JSON.stringify(state.config.theme || 'dark')});`).catch(() => {});
+  } catch (e) {}
+}
+
+function pushLanguageToWebview(webview) {
+  try {
+    webview.executeJavaScript(`if (typeof window.setLanguage === 'function') window.setLanguage(${JSON.stringify(state.config.language || 'zh')});`).catch(() => {});
   } catch (e) {}
 }
 
@@ -849,6 +982,7 @@ function refreshNewTabPages() {
       const url = tab.webview.getURL();
       if (url && url.includes('new-tab-page.html')) {
         pushThemeToWebview(tab.webview);
+        pushLanguageToWebview(tab.webview);
         pushBridgeToNewTab(tab.webview);
       }
     } catch (e) {}
@@ -869,6 +1003,7 @@ function loadNewTabPage(webview) {
         window.bookmarks = ${JSON.stringify(state.bookmarks)};
         window.__history = ${JSON.stringify((history || []).slice(0, 8))};
         if (typeof window.setTheme === 'function') window.setTheme(${JSON.stringify(state.config.theme || 'dark')});
+        if (typeof window.setLanguage === 'function') window.setLanguage(${JSON.stringify(state.config.language || 'zh')});
         if (typeof renderBookmarks === 'function') renderBookmarks();
       `);
       pushBridgeToNewTab(webview);
@@ -893,14 +1028,33 @@ function openInternalPage(kind) {
 
 function pushPageData(webview, kind, history) {
   pushThemeToWebview(webview);
+  pushLanguageToWebview(webview);
   if (kind === 'adb-status') {
     pushAdbStatusToWebview(webview);
     pushStatsToWebview(webview);
+  } else if (kind === 'wiredrop') {
+    pushWireDropToWebview(webview);
   } else if (kind === 'stats') {
     pushStatsToWebview(webview);
   } else if (kind === 'history') {
     pushHistoryToWebview(webview, history);
   }
+}
+
+function pushWireDropToWebview(webview, data = state.wireDrop) {
+  const send = (payload) => webview.executeJavaScript(`if (typeof window.updateWireDrop === 'function') window.updateWireDrop(${JSON.stringify(payload)});`).catch(() => {});
+  if (data) send(data);
+  else window.electronAPI.wireDropGetState().then((s) => { state.wireDrop = s; send(s); }).catch(() => {});
+}
+
+function pushWireDropToAllTabs(data) {
+  if (data) state.wireDrop = data;
+  tabManager.tabs.forEach((tab) => {
+    try {
+      const url = tab.webview.getURL();
+      if (url && url.includes(INTERNAL_PAGES.wiredrop)) pushWireDropToWebview(tab.webview, state.wireDrop);
+    } catch (e) {}
+  });
 }
 
 function pushStatsToWebview(webview) {
@@ -966,8 +1120,8 @@ class TabManager {
     tabElement.dataset.tabId = tabId;
     tabElement.innerHTML = `
       <span class="tab-dot"></span>
-      <span class="tab-title">${isNewTab ? 'New Tab' : escapeHtml(url === 'adb-status' ? 'Network' : url === 'stats' ? 'Statistics' : url === 'history' ? 'History' : 'Loading...')}</span>
-      <button class="tab-close" type="button" title="Close tab">&times;</button>
+      <span class="tab-title">${isNewTab ? escapeHtml(tr('new_tab_title')) : escapeHtml(url === 'adb-status' ? tr('tab_network') : url === 'wiredrop' ? tr('tab_wiredrop') : url === 'stats' ? tr('tab_stats') : url === 'history' ? tr('tab_history') : '...')}</span>
+      <button class="tab-close" type="button" title="Close">&times;</button>
     `;
 
     tabElement.addEventListener('click', (e) => {
@@ -1012,11 +1166,14 @@ class TabManager {
       this.updateTabTitle(tabId, title);
       if (isInternalPage(loadedUrl)) {
         pushThemeToWebview(webview);
+        pushLanguageToWebview(webview);
       }
       if (this.activeTabId === tabId) {
+        const curTab = this.tabs.get(tabId);
         elements.urlInput.value = isInternalPage(loadedUrl) ? internalDisplayUrl(loadedUrl) : loadedUrl;
         this.updateNavigationButtons(webview);
         updateBookmarkStar();
+        syncUrlBarLock(curTab);
       }
       if (loadedUrl && loadedUrl !== 'about:blank' && !isInternalPage(loadedUrl)) {
         urlHistory.add(loadedUrl, title);
@@ -1049,6 +1206,7 @@ class TabManager {
         elements.urlInput.value = isInternalPage(e.url) ? internalDisplayUrl(e.url) : e.url;
         this.updateNavigationButtons(webview);
         updateBookmarkStar();
+        syncUrlBarLock(this.tabs.get(tabId));
       }
     });
 
@@ -1057,6 +1215,7 @@ class TabManager {
         elements.urlInput.value = isInternalPage(e.url) ? internalDisplayUrl(e.url) : e.url;
         this.updateNavigationButtons(webview);
         updateBookmarkStar();
+        syncUrlBarLock(this.tabs.get(tabId));
       }
     });
 
@@ -1097,12 +1256,93 @@ class TabManager {
         return;
       }
       if (message === '__OPEN_NETWORK__') { openInternalPage('adb-status'); return; }
+      if (message === '__OPEN_WIREDROP__') { openInternalPage('wiredrop'); return; }
       if (message === '__OPEN_TERMINAL__') { if (!terminalPanel.isOpen) terminalPanel.open(); return; }
       if (message === '__COPY_ENV__') { copyCombinedEnvToClipboard(); return; }
-      if (message === '__TOGGLE_CLIPBOARD__') {
-        state.config.clipboardSync = !state.config.clipboardSync;
-        persistConfig();
-        showToast(`Clipboard sync ${state.config.clipboardSync ? 'enabled' : 'disabled'}`, state.config.clipboardSync ? 'success' : 'muted');
+      if (message === '__WIREDROP_INIT__') {
+        pushThemeToWebview(webview);
+        pushLanguageToWebview(webview);
+        pushWireDropToWebview(webview);
+        return;
+      }
+      if (message === '__WIREDROP_TEXT_READY__') {
+        webview.executeJavaScript('window.__consumeWireDropText && window.__consumeWireDropText()')
+          .then((txt) => (typeof txt === 'string' ? window.electronAPI.wireDropSetText(txt) : null))
+          .catch(() => {});
+        return;
+      }
+      if (message.startsWith('__WIREDROP_UPLOAD__:')) {
+        const uid = message.substring('__WIREDROP_UPLOAD__:'.length);
+        webview.executeJavaScript(`window.__consumeWireDropUpload && window.__consumeWireDropUpload(${JSON.stringify(uid)})`)
+          .then((payload) => (payload ? window.electronAPI.wireDropAddImage(payload) : null))
+          .catch((err) => showToast((err && err.message) || 'Upload failed', 'error'));
+        return;
+      }
+      if (message.startsWith('__WIREDROP_GET_IMAGE__:')) {
+        const id = message.substring('__WIREDROP_GET_IMAGE__:'.length);
+        window.electronAPI.wireDropGetImageData(id)
+          .then((dataUrl) => {
+            if (dataUrl) webview.executeJavaScript(`window.setImageData && window.setImageData(${JSON.stringify(id)}, ${JSON.stringify(dataUrl)})`).catch(() => {});
+          })
+          .catch(() => {});
+        return;
+      }
+      if (message.startsWith('__WIREDROP_COPY_IMAGE__:')) {
+        const id = message.substring('__WIREDROP_COPY_IMAGE__:'.length);
+        window.electronAPI.wireDropCopyImage(id)
+          .then((ok) => { if (ok) showToast(tr('wd_toast_img_copied')); })
+          .catch(() => {});
+        return;
+      }
+      if (message.startsWith('__WIREDROP_SAVE_IMAGE__:')) {
+        const raw = message.substring('__WIREDROP_SAVE_IMAGE__:'.length);
+        let id = raw;
+        let relX = null;
+        let relY = null;
+        if (raw.startsWith('{')) {
+          try {
+            const parsed = JSON.parse(raw);
+            id = parsed.id || '';
+            if (typeof parsed.x === 'number') relX = parsed.x;
+            if (typeof parsed.y === 'number') relY = parsed.y;
+          } catch (e) {}
+        }
+        if (!id) return;
+        const wRect = webview.getBoundingClientRect();
+        const startX = relX !== null ? wRect.left + relX : wRect.left + wRect.width * 0.5;
+        const startY = relY !== null ? wRect.top + relY : wRect.top + wRect.height * 0.5;
+        Promise.all([
+          window.electronAPI.wireDropSaveImage(id),
+          window.electronAPI.wireDropGetImageData(id).catch(() => null)
+        ])
+          .then(([res, thumbDataUrl]) => {
+            if (res && res.filename) {
+              animateFlyToDownloads({ startX, startY, thumbDataUrl });
+              showToast(tr('wd_toast_img_saved') + res.filename);
+            }
+          })
+          .catch(() => {});
+        return;
+      }
+      if (message.startsWith('__WIREDROP_DELETE_IMAGE__:')) {
+        const id = message.substring('__WIREDROP_DELETE_IMAGE__:'.length);
+        window.electronAPI.wireDropDeleteImage(id).catch(() => {});
+        return;
+      }
+      if (message === '__WIREDROP_CLEAR__') {
+        window.electronAPI.wireDropClear({ images: false }).catch(() => {});
+        return;
+      }
+      if (message === '__WIREDROP_COPY_URL__') {
+        showToast(tr('wd_toast_url_copied'));
+        return;
+      }
+      if (message === '__WIREDROP_ROTATE_TOKEN__') {
+        window.electronAPI.wireDropRotateToken().then(() => showToast(tr('wd_toast_token_rotated'))).catch(() => {});
+        return;
+      }
+      if (message === '__WIREDROP_SYNC_REVERSE__') {
+        window.electronAPI.wireDropSyncReverse().catch(() => {});
         return;
       }
       if (message === '__TOGGLE_SOCKS5__') {
@@ -1207,6 +1447,7 @@ class TabManager {
       loadNewTabPage(webview);
     }
 
+    syncUrlBarLock(this.tabs.get(tabId));
     return tabId;
   }
 
@@ -1255,6 +1496,7 @@ class TabManager {
     this.updateNavigationButtons(tab.webview);
     updateZoomIndicator();
     updateBookmarkStar();
+    syncUrlBarLock(tab);
   }
 
   updateTabTitle(tabId, title) {
@@ -1282,8 +1524,9 @@ class TabManager {
   }
 
   updateNavigationButtons(webview) {
-    elements.btnBack.disabled = !webview.canGoBack();
-    elements.btnForward.disabled = !webview.canGoForward();
+    const locked = isLockedAppTab(this.tabs.get(this.activeTabId));
+    elements.btnBack.disabled = locked || !webview.canGoBack();
+    elements.btnForward.disabled = locked || !webview.canGoForward();
   }
 
   showProgressBar(show) {
@@ -1306,14 +1549,22 @@ class TabManager {
 
   showErrorPage(webview, error) {
     const dark = state.config.theme !== 'light';
-    const isLocked = !state.connected || error.errorCode === -20 || error.errorCode === -130;
-    const heading = isLocked ? 'ADB Tunnel Required' : 'Page Load Error';
-    const bodyText = isLocked
-      ? 'Direct NIC network access is disabled. Connect a USB Android device over 127.0.0.1 ADB forwarding to browse.'
-      : escapeHtml(error.errorDescription || 'Failed to load page');
+    const tunnelUp = !!(state.connected && state.tunnelAlive);
+    const proxyDown = tunnelUp && error.errorCode === -130;
+    const isLocked = !tunnelUp || error.errorCode === -20 || error.errorCode === -130;
+    const heading = proxyDown
+      ? tr('err_proxy_down_title')
+      : isLocked
+        ? tr('err_locked_title')
+        : tr('err_load_title');
+    const bodyText = proxyDown
+      ? tr('err_proxy_down_desc')
+      : isLocked
+        ? tr('err_locked_desc')
+        : escapeHtml(error.errorDescription || 'Failed to load page');
     const actionBtn = isLocked
-      ? `<button onclick="console.log('__OPEN_NETWORK__')">Open Network Cockpit</button>`
-      : `<button onclick="location.reload()">Retry</button>`;
+      ? `<button onclick="console.log('__OPEN_NETWORK__')">${escapeHtml(tr('err_open_cockpit'))}</button>`
+      : `<button onclick="location.reload()">${escapeHtml(tr('err_retry'))}</button>`;
     const errorHtml = `
       <html><head><style>
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: ${dark ? '#11141B' : '#F7F9FC'}; color: ${dark ? '#F4F6FA' : '#0F172A'}; display:flex; flex-direction:column; align-items:center; justify-content:center; height:100vh; margin:0; }
@@ -1459,7 +1710,7 @@ let state = {
   historyOpen: false,
   envShell: 'powershell',
   mcp: { enabled: false, listening: false, url: null, error: null },
-  clipboard: { enabled: false, error: null, lastPushAt: null, lastPullAt: null, pushes: 0, pulls: 0 },
+  wireDrop: { text: '', images: [], port: 7895, url: '', qrSvg: '', reverseActive: false, reverseDeviceId: null, reverseError: null, language: 'zh' },
   socksAlive: null,
   socksError: null,
   autoConnecting: false,
@@ -1477,10 +1728,11 @@ let state = {
     sshPort: 8022,
     sshRemotePort: 8022,
     socksPort: 0,
-    clipboardSync: false,
+    wireDropPort: 7895,
     mcpEnabled: false,
     mcpPort: 8787,
     theme: 'dark',
+    language: 'zh',
     sidebarCollapsed: false,
     terminalDockPos: 'right'
   }
@@ -1518,6 +1770,33 @@ function applyTheme(theme) {
       if (isInternalPage(tab.webview.getURL())) pushThemeToWebview(tab.webview);
     } catch (e) {}
   });
+}
+
+function applyLanguage(lang) {
+  const l = lang === 'en' ? 'en' : 'zh';
+  state.config.language = l;
+  if (i18n) {
+    i18n.setLang(l);
+    i18n.applyDom(document, l);
+  }
+  const langSelect = document.getElementById('settings-language');
+  if (langSelect) langSelect.value = l;
+
+  tabManager.tabs.forEach((tab, tabId) => {
+    try {
+      const url = tab.webview.getURL();
+      if (isInternalPage(url)) {
+        pushLanguageToWebview(tab.webview);
+        if (url.includes(INTERNAL_PAGES.wiredrop)) tabManager.updateTabTitle(tabId, tr('tab_wiredrop'));
+        else if (url.includes(INTERNAL_PAGES['adb-status'])) tabManager.updateTabTitle(tabId, tr('tab_network'));
+        else if (url.includes(INTERNAL_PAGES.stats)) tabManager.updateTabTitle(tabId, tr('tab_stats'));
+        else if (url.includes(INTERNAL_PAGES.history)) tabManager.updateTabTitle(tabId, tr('tab_history'));
+        else if (url.includes('new-tab-page.html')) tabManager.updateTabTitle(tabId, tr('new_tab_title'));
+      }
+    } catch (e) {}
+  });
+  syncUrlBarLock(tabManager.tabs.get(tabManager.activeTabId));
+  updateConnectionUI();
 }
 
 function applySidebarCollapsed(collapsed) {
@@ -1562,19 +1841,46 @@ async function init() {
     }
   });
 
-  window.electronAPI.onClipboardStatus((status) => {
-    state.clipboard = status || state.clipboard;
+  window.electronAPI.onWireDropUpdated((data) => {
+    state.wireDrop = data || state.wireDrop;
+    pushWireDropToAllTabs(state.wireDrop);
     updateTunnelStatusUI();
   });
-  try { state.clipboard = await window.electronAPI.getClipboardStatus(); } catch (err) {}
+  try { state.wireDrop = await window.electronAPI.wireDropGetState(); } catch (err) {}
 
   setInterval(refreshStatsTabs, 2000);
 
+  let downloadsInitialized = false;
+  const knownDownloadIds = new Set();
   window.electronAPI.onDownloadsChanged((list) => {
-    state.downloads = list || [];
+    const items = list || [];
+    if (downloadsInitialized) {
+      let hasNewDownload = false;
+      for (const item of items) {
+        if (item && item.id && !knownDownloadIds.has(item.id)) {
+          hasNewDownload = true;
+          knownDownloadIds.add(item.id);
+        }
+      }
+      if (hasNewDownload) animateFlyToDownloads();
+    } else {
+      for (const item of items) {
+        if (item && item.id) knownDownloadIds.add(item.id);
+      }
+    }
+    state.downloads = items;
     renderDownloads();
   });
-  try { state.downloads = await window.electronAPI.getDownloads(); renderDownloads(); } catch (err) {}
+  try {
+    state.downloads = await window.electronAPI.getDownloads();
+    for (const item of state.downloads) {
+      if (item && item.id) knownDownloadIds.add(item.id);
+    }
+    downloadsInitialized = true;
+    renderDownloads();
+  } catch (err) {
+    downloadsInitialized = true;
+  }
 
   window.electronAPI.onZoomChanged(({ webContentsId, factor }) => {
     for (const tab of tabManager.tabs.values()) {
@@ -1597,6 +1903,7 @@ async function init() {
     state.config = { ...state.config, ...config };
     state.bookmarks = Array.isArray(bookmarks) ? bookmarks : [];
     applyTheme(state.config.theme);
+    applyLanguage(state.config.language);
     applySidebarCollapsed(state.config.sidebarCollapsed);
     applyTerminalDockOrientation(state.config.terminalDockPos);
     updateSettingsUI();
@@ -1718,8 +2025,19 @@ function setupEventListeners() {
   // Navigation
   elements.btnBack.addEventListener('click', () => tabManager.goBack());
   elements.btnForward.addEventListener('click', () => tabManager.goForward());
-  elements.btnRefresh.addEventListener('click', () => tabManager.refresh());
+  elements.btnRefresh.addEventListener('click', () => {
+    elements.btnRefresh.classList.remove('spin-once');
+    void elements.btnRefresh.offsetWidth;
+    elements.btnRefresh.classList.add('spin-once');
+    setTimeout(() => elements.btnRefresh.classList.remove('spin-once'), 500);
+    tabManager.refresh();
+  });
   elements.btnHome.addEventListener('click', () => {
+    const activeTab = tabManager.tabs.get(tabManager.activeTabId);
+    if (isLockedAppTab(activeTab)) {
+      tabManager.createTab();
+      return;
+    }
     const webview = tabManager.getActiveWebview();
     if (webview) loadNewTabPage(webview);
   });
@@ -1737,8 +2055,12 @@ function setupEventListeners() {
     });
   }
 
-  // URL Input
+  // URL Input (blocked when active tab is a locked app tab like WireDrop)
   elements.urlInput.addEventListener('keydown', (e) => {
+    if (isLockedAppTab(tabManager.tabs.get(tabManager.activeTabId))) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'Enter') {
       e.preventDefault();
       if (selectedSuggestionIndex >= 0 && currentSuggestions[selectedSuggestionIndex]) {
@@ -1751,11 +2073,19 @@ function setupEventListeners() {
     }
   });
   elements.urlInput.addEventListener('input', async () => {
+    if (isLockedAppTab(tabManager.tabs.get(tabManager.activeTabId))) {
+      hideSuggestions();
+      return;
+    }
     const query = elements.urlInput.value.trim();
     if (query) showSuggestions(await urlHistory.search(query));
     else hideSuggestions();
   });
   elements.urlInput.addEventListener('focus', async () => {
+    if (isLockedAppTab(tabManager.tabs.get(tabManager.activeTabId))) {
+      hideSuggestions();
+      return;
+    }
     elements.urlInput.select();
     const query = elements.urlInput.value.trim();
     if (query && !query.startsWith('adb://')) showSuggestions(await urlHistory.search(query));
@@ -1776,6 +2106,9 @@ function setupEventListeners() {
 
   // Bottom dock buttons
   elements.btnTerminal.addEventListener('click', () => terminalPanel.toggle());
+  if (elements.btnWireDrop) {
+    elements.btnWireDrop.addEventListener('click', () => openInternalPage('wiredrop'));
+  }
   elements.btnDownloads.addEventListener('click', () => toggleDownloads());
   elements.btnClearDownloads.addEventListener('click', clearFinishedDownloads);
   elements.btnHistory.addEventListener('click', () => toggleHistoryPopover());
@@ -1784,7 +2117,7 @@ function setupEventListeners() {
     await urlHistory.clear();
     refreshHistoryTabs([]);
     renderHistoryPopover();
-    showToast('History cleared', 'muted');
+    showToast(tr('toast_logs_cleared'), 'muted');
   });
   elements.btnOpenHistoryTab.addEventListener('click', () => {
     toggleHistoryPopover(false);
@@ -1816,6 +2149,10 @@ function setupEventListeners() {
   document.querySelectorAll('.theme-pick-card').forEach((card) => {
     card.addEventListener('click', () => applyTheme(card.dataset.themePick));
   });
+  const langSelectEl = document.getElementById('settings-language');
+  if (langSelectEl) {
+    langSelectEl.addEventListener('change', () => applyLanguage(langSelectEl.value));
+  }
   document.querySelectorAll('[data-env-shell]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.envShell = btn.dataset.envShell;
@@ -1829,7 +2166,7 @@ function setupEventListeners() {
       await terminalPanel.clearCredentials();
       terminalPanel.credentials = null;
       terminalPanel.promptNextSsh = true;
-      showToast('SSH credentials cleared', 'muted');
+      showToast(tr('toast_ssh_cleared'), 'muted');
     });
   }
 
@@ -1906,7 +2243,10 @@ function setupEventListeners() {
     else if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) { e.preventDefault(); zoomActive('in'); }
     else if ((e.ctrlKey || e.metaKey) && e.key === '-') { e.preventDefault(); zoomActive('out'); }
     else if ((e.ctrlKey || e.metaKey) && e.key === '0') { e.preventDefault(); zoomActive('reset'); }
-    else if ((e.ctrlKey || e.metaKey) && (e.key === 'l' || e.key === 'k')) { e.preventDefault(); elements.urlInput.focus(); }
+    else if ((e.ctrlKey || e.metaKey) && (e.key === 'l' || e.key === 'k')) {
+      e.preventDefault();
+      if (!isLockedAppTab(tabManager.tabs.get(tabManager.activeTabId))) elements.urlInput.focus();
+    }
   });
 }
 
@@ -1915,6 +2255,7 @@ function processUrl(input) {
   if (!input) return null;
   if (input === 'adb://newtab') return 'about:blank';
   if (input === 'adb://network' || input === 'adb://tunnel') return 'adb-status';
+  if (input === 'adb://wiredrop' || input === 'adb://pad') return 'wiredrop';
   if (input === 'adb://stats') return 'stats';
   if (input === 'adb://history') return 'history';
 
@@ -1939,6 +2280,11 @@ async function navigate(url) {
   hideSuggestions();
 
   if (url === 'about:blank') {
+    const activeTab = tabManager.tabs.get(tabManager.activeTabId);
+    if (isLockedAppTab(activeTab)) {
+      tabManager.createTab();
+      return;
+    }
     const webview = tabManager.getActiveWebview();
     if (webview) loadNewTabPage(webview);
     return;
@@ -1948,9 +2294,13 @@ async function navigate(url) {
     return;
   }
 
+  const activeTab = tabManager.tabs.get(tabManager.activeTabId);
+  if (isLockedAppTab(activeTab) || tabManager.tabs.size === 0) {
+    tabManager.createTab(url);
+    return;
+  }
   elements.urlInput.value = url;
-  if (tabManager.tabs.size === 0) tabManager.createTab(url);
-  else tabManager.navigate(url);
+  tabManager.navigate(url);
 }
 
 // Bookmarks star
@@ -1973,10 +2323,16 @@ async function toggleActiveBookmark() {
   const idx = state.bookmarks.findIndex((b) => b.url === url);
   if (idx >= 0) {
     state.bookmarks.splice(idx, 1);
-    showToast('Removed bookmark', 'muted');
+    showToast(tr('toast_unbookmarked'), 'muted');
   } else {
     state.bookmarks.push({ title: webview.getTitle() || url, url });
-    showToast('Bookmarked');
+    showToast(tr('toast_bookmarked'));
+    if (elements.btnBookmarkStar) {
+      elements.btnBookmarkStar.classList.remove('just-starred');
+      void elements.btnBookmarkStar.offsetWidth;
+      elements.btnBookmarkStar.classList.add('just-starred');
+      setTimeout(() => elements.btnBookmarkStar.classList.remove('just-starred'), 550);
+    }
   }
   await window.electronAPI.saveBookmarks(state.bookmarks).catch(() => {});
   updateBookmarkStar();
@@ -2000,7 +2356,7 @@ async function renderHistoryPopover() {
   const container = elements.historyPopList;
   container.innerHTML = '';
   if (!list || list.length === 0) {
-    container.innerHTML = '<div class="downloads-empty">No matching history</div>';
+    container.innerHTML = `<div class="downloads-empty">${escapeHtml(tr('no_matching_history'))}</div>`;
     return;
   }
   for (const item of list.slice(0, 12)) {
@@ -2050,7 +2406,7 @@ function renderDownloads() {
   const container = elements.downloadsList;
   container.innerHTML = '';
   if (list.length === 0) {
-    container.innerHTML = '<div class="downloads-empty">No downloads yet</div>';
+    container.innerHTML = `<div class="downloads-empty">${escapeHtml(tr('no_downloads'))}</div>`;
     return;
   }
   for (const item of list) container.appendChild(renderDownloadItem(item));
@@ -2238,7 +2594,7 @@ async function toggleConnection() {
     state.manuallyDisconnected = false;
     if (state.devices.length === 0) {
       await window.electronAPI.disconnect().catch(() => {});
-      showToast('No USB device · Network locked', 'muted');
+      showToast(tr('toast_no_usb'), 'muted');
     }
     autoConnect();
     return;
@@ -2250,7 +2606,7 @@ async function toggleConnection() {
     state.latencyMs = null;
     state.lastConnectError = '';
     state.manuallyDisconnected = true;
-    showToast('Tunnel disconnected · Network locked', 'muted');
+    showToast(tr('toast_disconnected'), 'muted');
   } catch (err) {}
   updateConnectionUI();
   updateTunnelStatusUI();
@@ -2265,6 +2621,7 @@ function pushAdbStatusToWebview(webview) {
       devices: state.devices,
       config: state.config,
       mcp: state.mcp,
+      wireDrop: state.wireDrop,
       adbError: state.adbError,
       adbDownload: state.adbDownload,
       tunnel: buildTunnelSnapshot()
@@ -2282,6 +2639,7 @@ function pushAdbStatusToAllStatusTabs() {
   });
 }
 
+let wasBridgeOnline = false;
 function updateConnectionUI() {
   const indicator = elements.connectionStatus.querySelector('.status-indicator');
   const device = state.devices.find((d) => d.id === state.config.deviceId) || state.devices[0];
@@ -2291,11 +2649,12 @@ function updateConnectionUI() {
   let tone = 'disconnected';
   let capsuleCls = '';
   let routeCls = '';
-  let routeText = 'ADB Lock';
-  let devName = device ? device.id : 'No Device';
-  let devSub = 'NIC Locked';
+  let routeText = tr('adb_lock');
+  let devName = device ? device.id : tr('no_device');
+  let devSub = tr('nic_locked');
 
-  if (tunnelUp && !state.proxyReason) {
+  const isNowOnline = !!(tunnelUp && !state.proxyReason);
+  if (isNowOnline) {
     tone = 'connected';
     capsuleCls = 'is-online';
     routeCls = 'is-online';
@@ -2305,22 +2664,27 @@ function updateConnectionUI() {
     tone = 'error';
     capsuleCls = 'is-error';
     routeCls = 'is-error';
-    routeText = 'Proxy Down';
-    devSub = 'Proxy Down';
+    routeText = tr('proxy_down');
+    devSub = tr('proxy_down');
   } else if (state.autoConnecting || (state.devices.length > 0 && state.probeInFlight)) {
     tone = 'connecting';
     capsuleCls = 'is-connecting';
     routeCls = 'is-connecting';
-    routeText = 'Connecting';
-    devSub = 'Connecting...';
+    routeText = tr('connecting');
+    devSub = tr('connecting');
   } else if (device) {
     tone = 'connecting';
     capsuleCls = 'is-connecting';
-    devSub = 'Ready';
+    devSub = tr('ready');
   }
 
   indicator.className = `status-indicator ${tone}`;
   elements.connectionStatus.className = `connection-status bridge-capsule no-drag ${capsuleCls}`;
+  if (isNowOnline && !wasBridgeOnline) {
+    elements.connectionStatus.classList.add('just-connected');
+    setTimeout(() => elements.connectionStatus.classList.remove('just-connected'), 600);
+  }
+  wasBridgeOnline = isNowOnline;
   elements.sbDeviceName.textContent = devName;
   elements.sbDeviceSub.textContent = devSub;
   elements.topRouteChip.className = `route-chip ${routeCls}`;
@@ -2346,7 +2710,7 @@ async function persistConfig() {
   try {
     await window.electronAPI.setConfig(state.config);
   } catch (err) {
-    showToast('Failed to save settings', 'error');
+    showToast(tr('toast_settings_failed'), 'error');
     return;
   }
   updateSettingsUI();
@@ -2380,8 +2744,10 @@ function updateSettingsUI() {
   const sshRemotePort = document.getElementById('settings-ssh-remote-port');
   if (sshPort) sshPort.value = state.config.sshPort || 8022;
   if (sshRemotePort) sshRemotePort.value = state.config.sshRemotePort || 8022;
-  const clipboardToggle = document.getElementById('settings-clipboard-sync');
-  if (clipboardToggle) clipboardToggle.checked = !!state.config.clipboardSync;
+  const wireDropPortInput = document.getElementById('settings-wiredrop-port');
+  if (wireDropPortInput) wireDropPortInput.value = state.config.wireDropPort || 7895;
+  const langSelect = document.getElementById('settings-language');
+  if (langSelect) langSelect.value = state.config.language || 'zh';
   const mcpToggle = document.getElementById('settings-mcp-enabled');
   if (mcpToggle) mcpToggle.checked = !!state.config.mcpEnabled;
   const mcpPortInput = document.getElementById('settings-mcp-port');
@@ -2498,7 +2864,7 @@ function setupMcpCopyButton() {
     const url = (state.mcp && state.mcp.url) || '';
     if (!url) return;
     await navigator.clipboard.writeText(url).catch(() => {});
-    showToast('MCP URL copied');
+    showToast(tr('toast_mcp_copied'));
   };
 }
 
@@ -2517,7 +2883,7 @@ function setupLogButtons() {
     btnClearLog.onclick = async () => {
       if (await window.electronAPI.clearLogs().catch(() => false)) {
         await updateLogPathUI();
-        showToast('Logs cleared', 'muted');
+        showToast(tr('toast_logs_cleared'), 'muted');
       }
     };
   }
@@ -2539,8 +2905,10 @@ async function saveSettings() {
   const sshRemotePort = document.getElementById('settings-ssh-remote-port');
   if (sshPort) state.config.sshPort = parseInt(sshPort.value, 10) || 8022;
   if (sshRemotePort) state.config.sshRemotePort = parseInt(sshRemotePort.value, 10) || 8022;
-  const clipboardToggle = document.getElementById('settings-clipboard-sync');
-  if (clipboardToggle) state.config.clipboardSync = clipboardToggle.checked;
+  const wireDropPortInput = document.getElementById('settings-wiredrop-port');
+  if (wireDropPortInput) state.config.wireDropPort = parseInt(wireDropPortInput.value, 10) || 7895;
+  const langSelect = document.getElementById('settings-language');
+  if (langSelect) applyLanguage(langSelect.value);
   const mcpToggle = document.getElementById('settings-mcp-enabled');
   if (mcpToggle) state.config.mcpEnabled = mcpToggle.checked;
   const mcpPortInput = document.getElementById('settings-mcp-port');
@@ -2553,7 +2921,7 @@ async function saveSettings() {
 
   await persistConfig();
   closeSettings();
-  showToast('Settings saved');
+  showToast(tr('toast_settings_saved'));
 }
 
 function buildEnvCommands() {
@@ -2582,7 +2950,7 @@ function buildEnvCommands() {
 
 function copyCombinedEnvToClipboard() {
   const cmds = buildEnvCommands();
-  navigator.clipboard.writeText(cmds.combined).then(() => showToast('Proxy env copied')).catch(() => {});
+  navigator.clipboard.writeText(cmds.combined).then(() => showToast(tr('toast_env_copied'))).catch(() => {});
 }
 
 function setupEnvCopyButtons() {

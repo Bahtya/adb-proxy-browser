@@ -10,7 +10,7 @@
     "build:win": "electron-builder --config electron-builder.yml --win",
     "build:mac": "electron-builder --config electron-builder.yml --mac",
     "build:linux": "electron-builder --config electron-builder.yml --linux",
-    "test": "node test/adb.test.js && node test/config-store.test.js && node test/terminal.test.js && node test/downloads.test.js && node test/mcp.test.js && node test/stats.test.js && node test/clipboard.test.js && node test/network-lock.test.js",
+    "test": "node test/adb.test.js && node test/config-store.test.js && node test/terminal.test.js && node test/downloads.test.js && node test/mcp.test.js && node test/stats.test.js && node test/wiredrop.test.js && node test/network-lock.test.js",
     "debug:screenshot": "electron scripts/debug-screenshot.js",
     "debug:auto": "electron scripts/debug-auto.js",
     "test:browser": "electron scripts/test-browser-features.js"

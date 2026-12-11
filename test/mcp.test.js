@@ -85,7 +85,7 @@ async function serverSpeaksMcp() {
   let status = null;
   appTools.setContext({
     app: { getVersion: () => '0.0.0-test' },
-    connectionManager: () => ({ getStatus: () => ({ connected: false, localPort: 7890, remotePort: 7890, proxyType: 'http', deviceId: '', sshPort: 8022, sshRemotePort: 8022, clipboardSync: false }), adbManager: { getDevices: () => [], getServerError: () => null }, setConfig: (c) => { status = c; }, getConfig: () => ({ mcpEnabled: true, ...status }) }),
+    connectionManager: () => ({ getStatus: () => ({ connected: false, localPort: 7890, remotePort: 7890, proxyType: 'http', deviceId: '', sshPort: 8022, sshRemotePort: 8022, wireDropPort: 7895, language: 'zh' }), adbManager: { getDevices: () => [], getServerError: () => null }, setConfig: (c) => { status = c; }, getConfig: () => ({ mcpEnabled: true, ...status }) }),
     terminalManager: () => ({ list: () => [] }),
     downloadManager: () => ({ list: () => [] }),
     probeTunnel: async () => ({ tunnelAlive: true, proxyAlive: true, proxyReason: null })

@@ -14,13 +14,13 @@ assert.deepStrictEqual(store.load(), DEFAULTS);
 assert.strictEqual(fs.existsSync(file), false);
 
 // Round trip of everything the Settings dialog can set
-const saved = { ...DEFAULTS, localPort: 7000, remotePort: 7001, proxyType: 'socks5', clipboardSync: true, deviceId: 'abc', sshPort: 2200, sshRemotePort: 2201, socksPort: 7891, theme: 'light', sidebarCollapsed: true, terminalDockPos: 'bottom' };
+const saved = { ...DEFAULTS, localPort: 7000, remotePort: 7001, proxyType: 'socks5', deviceId: 'abc', sshPort: 2200, sshRemotePort: 2201, socksPort: 7891, wireDropPort: 7905, language: 'en', theme: 'light', sidebarCollapsed: true, terminalDockPos: 'bottom' };
 store.save(saved);
 assert.deepStrictEqual(store.load(), saved);
 
 // Garbage never reaches adb or the proxy URL: out-of-range / non-numeric ports,
-// unknown proxy type, wrong types for deviceId and clipboardSync
-assert.deepStrictEqual(sanitize({ localPort: 99999, remotePort: 'x', sshPort: null, sshRemotePort: 1.5, proxyType: 'ftp', deviceId: 7, clipboardSync: 'yes', socksPort: 70000, theme: 'neon', sidebarCollapsed: 'yes', terminalDockPos: 'left' }), DEFAULTS);
+// unknown proxy type, wrong types for deviceId, wireDropPort, and language
+assert.deepStrictEqual(sanitize({ localPort: 99999, remotePort: 'x', sshPort: null, sshRemotePort: 1.5, wireDropPort: 70000, language: 'fr', proxyType: 'ftp', deviceId: 7, socksPort: 70000, theme: 'neon', sidebarCollapsed: 'yes', terminalDockPos: 'left' }), DEFAULTS);
 assert.strictEqual(sanitize({ socksPort: 7891 }).socksPort, 7891, 'a SOCKS5 port is kept');
 assert.strictEqual(sanitize({ socksPort: 0 }).socksPort, 0, '0 means no second channel');
 // numeric strings from a form field are fine
