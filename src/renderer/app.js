@@ -108,31 +108,18 @@ class TerminalSession {
   constructor(key, mode) {
     this.key = key; this.id = null; this.mode = mode === 'ssh' ? 'ssh' : 'adb';
     this.connecting = true; this.connected = false; this.closed = false; this.disposed = false;
-    this.stage = 'connecting'; this.stageHint = ''; this.index = 0; this.localAdbInput = ''; this.adbPromptVisible = false; this.adbTimer = null;
+    this.stage = 'connecting'; this.stageHint = ''; this.index = 0;
     this.wrapper = document.createElement('div'); this.wrapper.className = 'terminal-session';
     const Term = window.Terminal.Terminal || window.Terminal, Fit = window.FitAddon.FitAddon || window.FitAddon;
     this.terminal = new Term({ theme: { background: '#10131A', foreground: '#E5E7EB', cursor: '#60A5FA' }, fontFamily: '"Cascadia Code", Consolas, monospace', fontSize: 13, lineHeight: 1.25, cursorBlink: true, scrollback: 2000 });
     this.fitAddon = new Fit(); this.terminal.loadAddon(this.fitAddon); this.terminal.open(this.wrapper);
-    this.terminal.onData((data) => { if (!this.connected) return; if (this.mode === 'adb') this.handleAdbInput(data); window.electronAPI.terminalWrite(this.id, data).catch(() => {}); });
+    this.terminal.onData((data) => { if (this.connected) window.electronAPI.terminalWrite(this.id, data).catch(() => {}); });
     this.terminal.onResize(({ cols, rows }) => { if (this.connected) window.electronAPI.terminalResize(this.id, cols, rows).catch(() => {}); });
   }
   get title() { return `${this.mode === 'ssh' ? 'SSH' : 'ADB'} ${this.index || ''}`.trim(); }
   setStage(st, hint = '') { this.stage = st; this.stageHint = hint; terminalPanel.renderTabs(); }
-  prompt() { if (this.connected && this.mode === 'adb' && !this.adbPromptVisible) { this.terminal.write('\x1b[38;2;96;165;250m>\x1b[0m '); this.adbPromptVisible = true; this.setStage('ready'); } }
-  schedulePrompt(d = 220) { if (this.mode === 'adb' && this.connected) { clearTimeout(this.adbTimer); this.adbTimer = setTimeout(() => { if (this.connected && !this.localAdbInput) this.prompt(); }, d); } }
-  handleAdbInput(data) {
-    for (const ch of data) {
-      if (ch === '\r') { this.terminal.write('\r\n'); const has = this.localAdbInput.trim().length > 0; this.localAdbInput = ''; this.adbPromptVisible = false; this.setStage(has ? 'running' : 'ready'); if (!has) this.schedulePrompt(120); }
-      else if (ch === '\u007f') { if (this.localAdbInput.length) { this.localAdbInput = this.localAdbInput.slice(0, -1); this.terminal.write('\b \b'); } this.setStage(this.localAdbInput ? 'typing' : 'ready'); }
-      else if (ch === '\u0003') { this.localAdbInput = ''; this.adbPromptVisible = false; this.terminal.write('^C\r\n'); this.setStage('ready'); this.schedulePrompt(120); }
-      else if (ch >= ' ' && ch !== '\x7f') { if (!this.adbPromptVisible) this.prompt(); this.localAdbInput += ch; this.terminal.write(ch); this.setStage('typing'); }
-    }
-  }
-  handleData(data) {
-    if (this.mode === 'adb') { clearTimeout(this.adbTimer); this.adbPromptVisible = false; if (data && data.trim()) this.setStage('output'); this.terminal.write(data); this.schedulePrompt(); }
-    else this.terminal.write(data);
-  }
-  dispose() { this.disposed = true; this.connected = false; clearTimeout(this.adbTimer); this.terminal.dispose(); this.wrapper.remove(); }
+  handleData(data) { this.terminal.write(data); }
+  dispose() { this.disposed = true; this.connected = false; this.terminal.dispose(); this.wrapper.remove(); }
 }
 
 class TerminalPanel {
@@ -183,9 +170,9 @@ class TerminalPanel {
         : { mode: 'adb' });
       if (s.disposed) { window.electronAPI.terminalClose(id).catch(() => {}); return s; }
       s.id = id; s.connecting = false; s.connected = true; this.byId.set(id, s);
-      const buf = this.pendingData.get(id); if (buf) { this.pendingData.delete(id); buf.forEach((d) => s.handleData(d)); }
       s.terminal.write(`\x1b[32m${s.title} connected\x1b[0m\r\n`);
-      if (mode === 'adb') s.prompt(); else s.setStage('ready');
+      const buf = this.pendingData.get(id); if (buf) { this.pendingData.delete(id); buf.forEach((d) => s.handleData(d)); }
+      s.setStage('ready');
     } catch (err) {
       s.connecting = false; s.terminal.write(`\r\n\x1b[31m${err.message}\x1b[0m\r\n`);
       this.markClosed(s, err.message); if (mode === 'ssh') this.promptNextSsh = true;
@@ -194,7 +181,7 @@ class TerminalPanel {
   }
   markClosed(s, reason) {
     if (s.closed) return;
-    s.closed = true; s.connecting = false; s.connected = false; clearTimeout(s.adbTimer);
+    s.closed = true; s.connecting = false; s.connected = false;
     s.terminal.write(`\r\n\x1b[33m[${s.title} closed${reason ? `: ${reason}` : ''}]\x1b[0m\r\n`);
     s.setStage('error', reason || ''); this.syncState();
   }
@@ -261,8 +248,7 @@ function syncUrlBarLock(tab) {
 
 function resizeWebviewsToContainer() {
   if (!el.browserContainer) return;
-  const w = el.browserContainer.clientWidth, h = el.browserContainer.clientHeight;
-  if (w > 0 && h > 0) document.querySelectorAll('webview').forEach((wv) => { wv.style.width = `${w}px`; wv.style.height = `${h}px`; });
+  document.querySelectorAll('webview').forEach((wv) => { wv.style.width = '100%'; wv.style.height = '100%'; });
 }
 
 class TabManager {
@@ -307,7 +293,7 @@ class TabManager {
     });
     wv.addEventListener('found-in-page', (e) => { el.findCount.textContent = e.result.matches > 0 ? `${e.result.activeMatchOrdinal}/${e.result.matches}` : '0/0'; });
     const c = el.browserContainer;
-    wv.style.cssText = `position:absolute;top:0;left:0;width:${c.clientWidth || window.innerWidth}px;height:${c.clientHeight || window.innerHeight - 60}px;display:block;z-index:5;`;
+    wv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:flex;z-index:5;';
     c.insertBefore(wv, $('progress-bar-container'));
     tab.webview = wv; tab.internal = null; tab.hibernated = false; tab.url = url; wv.src = url;
     this._enforceWebviewLimit();
@@ -358,10 +344,10 @@ class TabManager {
 
   switchTab(tabId) {
     const tab = this.tabs.get(tabId); if (!tab) return;
-    tab.lastActiveAt = Date.now(); this.activeTabId = tabId; el.browserWrapper.style.display = 'block';
+    tab.lastActiveAt = Date.now(); this.activeTabId = tabId; el.browserWrapper.style.display = 'flex';
     this.tabs.forEach((t) => {
       t.element.classList.toggle('active', t.id === tabId);
-      if (t.webview) { t.webview.style.display = t.id === tabId ? 'block' : 'none'; t.webview.style.zIndex = t.id === tabId ? '5' : '1'; }
+      if (t.webview) { t.webview.style.display = t.id === tabId ? 'flex' : 'none'; t.webview.style.zIndex = t.id === tabId ? '5' : '1'; }
     });
     if (tab.internal) {
       el.internalView.classList.remove('hidden'); views.render(tab.internal, el.internalView, viewCtx());
@@ -388,10 +374,11 @@ class TabManager {
     if (tab.id === this.activeTabId) { el.urlInput.value = url; syncUrlBarLock(tab); }
   }
 
-  goBack() { const t = this.getActiveTab(); if (t && !isLockedAppTab(t) && t.webview?.canGoBack()) t.webview.goBack(); }
-  goForward() { const t = this.getActiveTab(); if (t && !isLockedAppTab(t) && t.webview?.canGoForward()) t.webview.goForward(); }
-  refresh() { const t = this.getActiveTab(); if (!t) return; if (t.internal) views.render(t.internal, el.internalView, viewCtx()); else t.webview?.reload(); }
-  updateNavButtons() { const t = this.getActiveTab(), locked = isLockedAppTab(t); el.btnBack.disabled = locked || !(t?.webview?.canGoBack()); el.btnForward.disabled = locked || !(t?.webview?.canGoForward()); }
+  _wvCall(wv, fn) { try { return wv && typeof wv[fn] === 'function' ? wv[fn]() : false; } catch { return false; } }
+  goBack() { const t = this.getActiveTab(); if (t && !isLockedAppTab(t) && this._wvCall(t.webview, 'canGoBack')) this._wvCall(t.webview, 'goBack'); }
+  goForward() { const t = this.getActiveTab(); if (t && !isLockedAppTab(t) && this._wvCall(t.webview, 'canGoForward')) this._wvCall(t.webview, 'goForward'); }
+  refresh() { const t = this.getActiveTab(); if (!t) return; if (t.internal) views.render(t.internal, el.internalView, viewCtx()); else this._wvCall(t.webview, 'reload'); }
+  updateNavButtons() { const t = this.getActiveTab(), locked = isLockedAppTab(t); el.btnBack.disabled = locked || !this._wvCall(t?.webview, 'canGoBack'); el.btnForward.disabled = locked || !this._wvCall(t?.webview, 'canGoForward'); }
   updateTabTitle(id, title) { const t = this.tabs.get(id); if (!t) return; t.title = title || 'Untitled'; const n = t.element.querySelector('.tab-title'); if (n) { n.textContent = t.title; n.title = t.title; } }
   updateTabFavicon(id, src) {
     const t = this.tabs.get(id); if (!t) return;

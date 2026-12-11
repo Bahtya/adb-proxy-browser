@@ -160,7 +160,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Micr
 .main-content.terminal-dock-bottom{flex-direction:column}
 .content-wrapper,.browser-wrapper{flex:1 1 auto;display:flex;flex-direction:column;min-height:0;min-width:0;position:relative;overflow:hidden}
 .browser-container{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;background:var(--zf-canvas)}
-.browser-container webview{position:absolute;top:0;left:0;border:none;background:var(--zf-canvas)}
+.browser-container webview{position:absolute;inset:0;width:100%;height:100%;display:flex;border:none;background:var(--zf-canvas)}
 .internal-view{position:absolute;inset:0;overflow-y:auto;background:var(--zf-canvas);color:var(--zf-text);z-index:10;user-select:text}
 .progress-bar-container{position:absolute;top:0;left:0;right:0;height:2px;z-index:100;pointer-events:none}
 .progress-bar{height:100%;width:0;background:var(--zf-accent);transition:width .2s ease-out}

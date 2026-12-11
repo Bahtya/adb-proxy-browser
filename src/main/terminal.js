@@ -122,7 +122,7 @@ class TerminalManager extends EventEmitter {
     if (s.mode === 'adb') {
       const stdin = s.adbProcess && s.adbProcess.stdin;
       if (!stdin || !stdin.writable) return false;
-      stdin.write(typeof data === 'string' ? data.replace(/\r(?!\n)/g, '\n') : data);
+      stdin.write(!s.adbProcess.isPty && typeof data === 'string' ? data.replace(/\r(?!\n)/g, '\n') : data);
       return true;
     }
     if (!s.sshStream) return false;

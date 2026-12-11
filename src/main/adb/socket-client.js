@@ -311,6 +311,7 @@ class AdbSocketClient {
     proc.stdout = new EventEmitter();
     proc.stderr = new EventEmitter();
     proc.killed = false;
+    proc.isPty = true;
     proc.stdin = {
       get writable() { return !socket.destroyed && socket.writable; },
       write: (data) => (!socket.destroyed && socket.writable ? socket.write(data) : false),
