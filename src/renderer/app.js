@@ -272,7 +272,7 @@ class TabManager {
 
   _attachWebview(tab, url) {
     const wv = document.createElement('webview');
-    wv.setAttribute('partition', 'persist:main'); wv.setAttribute('allowpopups', '');
+    wv.setAttribute('allowpopups', '');
     wv.addEventListener('new-window', (e) => { e.preventDefault(); if (e.url) this.createTab(e.url); });
     wv.addEventListener('page-title-updated', (e) => { if (!tab.internal) this.updateTabTitle(tab.id, e.title); });
     wv.addEventListener('page-favicon-updated', (e) => { if (!tab.internal && e.favicons?.length) this.updateTabFavicon(tab.id, e.favicons[0]); });

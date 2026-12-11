@@ -294,6 +294,10 @@ const isDevToolsShortcut = (i) => i.key === 'F12' || (i.key.toLowerCase() === 'i
 app.on('web-contents-created', (_e, contents) => {
   if (typeof contents.setWebRTCIPHandlingPolicy === 'function') contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
   if (contents.getType() !== 'webview') return;
+  if (contents.session && contents.session !== session.defaultSession) {
+    webviewSessions.add(contents.session);
+    setBrowserProxy().catch(() => {});
+  }
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown') return;
@@ -465,13 +469,20 @@ function setupIpc() {
   handle('mcp:getStatus', () => mcpStatus);
 }
 
+const webviewSessions = new Set();
+
 async function setBrowserProxy() {
-  const s = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow.webContents.session : session.defaultSession;
-  if (!s) return;
+  const targets = new Set();
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents?.session) targets.add(mainWindow.webContents.session);
+  if (session.defaultSession) targets.add(session.defaultSession);
+  for (const ws of webviewSessions) targets.add(ws);
+  if (!targets.size) return;
   const active = connectionManager && connectionManager.isTunnelActive();
   const rules = active ? connectionManager.getProxyRules() : BLACKHOLE_PROXY_RULES;
-  await s.setProxy({ mode: 'fixed_servers', proxyRules: rules, proxyBypassRules: STRICT_PROXY_BYPASS_RULES });
-  if (typeof s.closeAllConnections === 'function') await s.closeAllConnections().catch(() => {});
+  await Promise.all([...targets].map(async (s) => {
+    await s.setProxy({ mode: 'fixed_servers', proxyRules: rules, proxyBypassRules: STRICT_PROXY_BYPASS_RULES });
+    if (typeof s.closeAllConnections === 'function') await s.closeAllConnections().catch(() => {});
+  }));
   console.log(`[Browser] Proxy locked (${active ? 'ADB tunnel' : 'blackhole'}): ${rules}`);
 }
 

@@ -2,7 +2,9 @@
 const assert = require('assert');
 const dgram = require('dgram');
 const dns = require('dns');
+const fs = require('fs');
 const net = require('net');
+const path = require('path');
 const {
   BLACKHOLE_PROXY_RULES,
   CHROMIUM_LOCKDOWN_SWITCHES,
@@ -180,11 +182,17 @@ async function testAdbMdnsEnv() {
   }
 }
 
+async function testWebviewUsesDefaultLockedSession() {
+  const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
+  assert.strictEqual(/setAttribute\(\s*['"]partition['"]/.test(appJs), false, '<webview> must inherit default session instead of an isolated partition');
+}
+
 (async () => {
   await testValidationHelpers();
   await testTcpAndServerLock();
   await testUdpDnsAndDownloadLock();
   await testAdbMdnsEnv();
+  await testWebviewUsesDefaultLockedSession();
   console.log('ok - network-lock');
 })().catch((err) => {
   console.error(err);
